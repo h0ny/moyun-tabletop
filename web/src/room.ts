@@ -143,8 +143,11 @@ class RoomController {
           </div>
         </div>
         <div class="room-header__right">
-          <span class="spectator-pill" id="hdr-spectators" title="观战人数">
+          <span class="spectator-pill" id="hdr-conn-pill" title="实时连接状态">
             <span class="conn-dot" id="hdr-conn-dot"></span>
+            <span id="hdr-conn-label">连线中</span>
+          </span>
+          <span class="spectator-pill" id="hdr-spectators" title="观战人数">
             ${ICONS.eye}
             <span id="hdr-spectator-count">0</span>
           </span>
@@ -248,10 +251,12 @@ class RoomController {
     for (const ev of events) {
       if (ev.kind === 'draw_declined') {
         showToast('对方拒绝了和棋提议', 'info');
-      } else if (ev.kind === 'timeout') {
+      } else if (ev.kind === 'timeout' || ev.kind === 'turn_timeout') {
         showToast('行动超时，已按规则处理', 'info');
-      } else if (ev.kind === 'redeal') {
+      } else if (ev.kind === 'redeal' || ev.kind === 'bidding_redeal') {
         showToast('无人叫分，重新发牌', 'info');
+      } else if (ev.kind === 'match_voided') {
+        showToast('本局已作废，房间回到候弈状态', 'info', 3200);
       }
     }
   }
@@ -290,12 +295,17 @@ class RoomController {
 
   private syncConnectionDot(): void {
     const dot = document.getElementById('hdr-conn-dot');
+    const label = document.getElementById('hdr-conn-label');
     if (!dot) return;
     dot.className = 'conn-dot';
     if (this.socketStatus === 'reconnecting' || this.socketStatus === 'connecting') {
       dot.classList.add('conn-dot--reconnecting');
+      if (label) label.textContent = this.socketStatus === 'reconnecting' ? '重连中' : '连线中';
     } else if (this.socketStatus === 'closed') {
       dot.classList.add('conn-dot--offline');
+      if (label) label.textContent = '已断开';
+    } else {
+      if (label) label.textContent = '已连线';
     }
   }
 

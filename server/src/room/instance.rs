@@ -45,6 +45,8 @@ pub struct Room {
     pub pause_grace: Duration,
     pub empty_ttl: Duration,
     pub empty_since: Option<Instant>,
+    pub all_disconnected_since: Option<Instant>,
+    pub match_roster_json: Option<String>,
     pub disconnect_deadlines: HashMap<Seat, Instant>,
     pub forfeited_seats: HashSet<Seat>,
     pub connections: HashMap<u64, ClientConn>,
@@ -103,6 +105,8 @@ impl Room {
             pause_grace: cfg.pause_grace,
             empty_ttl: cfg.empty_ttl,
             empty_since: None,
+            all_disconnected_since: Some(Instant::now()),
+            match_roster_json: None,
             disconnect_deadlines: HashMap::new(),
             forfeited_seats: HashSet::new(),
             connections: HashMap::new(),
@@ -143,8 +147,16 @@ impl Room {
     }
 
     pub fn should_destroy(&self) -> bool {
-        self.empty_since
+        if self
+            .empty_since
             .is_some_and(|since| since.elapsed() >= self.empty_ttl)
+        {
+            return true;
+        }
+        matches!(self.status, RoomStatus::Waiting | RoomStatus::Finished)
+            && self
+                .all_disconnected_since
+                .is_some_and(|since| since.elapsed() >= self.empty_ttl)
     }
 
     pub fn join_seat(&mut self, user: &UserPublic) -> Result<Seat, (&'static str, &'static str)> {
@@ -250,6 +262,7 @@ impl Room {
                 tx,
             },
         );
+        self.all_disconnected_since = None;
 
         self.broadcast_snapshot();
         Ok((conn_id, viewer))
@@ -268,8 +281,16 @@ impl Room {
         match self.seat_of_user(&removed.user_id) {
             Some(seat) => {
                 self.seats[seat].connected = false;
+                if self.status == RoomStatus::Waiting {
+                    self.seats[seat].ready = false;
+                }
+                let already_eliminated = self
+                    .game
+                    .as_ref()
+                    .is_some_and(|g| g.is_seat_eliminated(seat));
                 if matches!(self.status, RoomStatus::Playing | RoomStatus::Paused)
                     && !self.forfeited_seats.contains(&seat)
+                    && !already_eliminated
                 {
                     let deadline = Instant::now() + self.pause_grace;
                     self.disconnect_deadlines.entry(seat).or_insert(deadline);
@@ -277,11 +298,17 @@ impl Room {
                     self.clock.set_paused(true);
                     self.pause = self.compute_pause_info();
                 }
+                if self.connections.is_empty() {
+                    self.all_disconnected_since = Some(Instant::now());
+                }
                 self.broadcast_snapshot();
             }
             None => {
                 let before = self.spectators.len();
                 self.spectators.retain(|s| s.user_id != removed.user_id);
+                if self.connections.is_empty() {
+                    self.all_disconnected_since = Some(Instant::now());
+                }
                 if self.spectators.len() != before {
                     self.broadcast_snapshot();
                 }
@@ -372,7 +399,14 @@ impl Room {
             return;
         }
 
-        if self.seats.iter().any(|s| !s.ready) {
+        if self.seats.iter().any(|s| !s.connected) {
+            self.send_error(conn_id, "players_disconnected", "仍有玩家掉线，无法开始");
+            return;
+        }
+
+        if self.seats.iter().any(|s| {
+            !s.ready && s.user_id.as_deref() != Some(self.host_user_id.as_str())
+        }) {
             self.send_error(conn_id, "not_all_ready", "仍有玩家未准备");
             return;
         }
@@ -381,6 +415,7 @@ impl Room {
         let phase = engine.phase();
         let active_seats = engine.active_timer_seats();
 
+        self.match_roster_json = Some(self.capture_players_json());
         self.game = Some(engine);
         self.outcome = None;
         self.pause = None;
@@ -435,7 +470,34 @@ impl Room {
         let phase = engine.phase();
         let active_seats = engine.active_timer_seats();
         let outcome = engine.outcome();
-        self.clock.on_move_applied(seat, phase, &active_seats);
+
+        // Draw negotiation events do not advance turns and must never reset turn clocks or grant increment.
+        let is_draw_negotiation_only = !events.is_empty()
+            && events.iter().all(|e| {
+                matches!(
+                    e.kind.as_str(),
+                    "draw_offered" | "draw_declined" | "draw_accepted"
+                )
+            })
+            && phase != Phase::Finished
+            && outcome.is_none();
+
+        if !is_draw_negotiation_only {
+            let reset_actor_setup = phase == Phase::Setup
+                && events.iter().any(|e| {
+                    matches!(
+                        e.kind.as_str(),
+                        "bidding_finished"
+                            | "doubling_started"
+                            | "redoubling_started"
+                            | "bidding_redeal"
+                            | "landlord_decided"
+                            | "doubled"
+                    )
+                });
+            self.clock
+                .on_move_applied(seat, phase, &active_seats, reset_actor_setup);
+        }
 
         if phase == Phase::Finished || outcome.is_some() {
             let final_outcome = outcome.unwrap_or(GameOutcome {
@@ -603,13 +665,15 @@ impl Room {
         if let Some(final_outcome) = outcome {
             if final_outcome.voided {
                 let mut notice_events = events;
-                notice_events.push(GameEvent {
-                    kind: "match_voided".to_string(),
-                    payload: json!({
-                        "seat": seat,
-                        "reason": final_outcome.reason,
-                    }),
-                });
+                if !notice_events.iter().any(|e| e.kind == "match_voided") {
+                    notice_events.push(GameEvent {
+                        kind: "match_voided".to_string(),
+                        payload: json!({
+                            "seat": seat,
+                            "reason": final_outcome.reason,
+                        }),
+                    });
+                }
                 self.reset_to_waiting();
                 self.broadcast_event(notice_events);
                 return None;
@@ -630,7 +694,7 @@ impl Room {
         }
 
         // Game continues (e.g. Junqi ally still alive).
-        self.clock.on_timeout_applied(phase, &active_seats);
+        self.clock.on_seat_eliminated(seat, phase, &active_seats);
         self.pause = self.compute_pause_info();
         if self.pause.is_none() {
             self.status = RoomStatus::Playing;
@@ -647,16 +711,21 @@ impl Room {
     ) -> Option<MatchRecord> {
         if outcome.voided {
             let mut notice_events = events;
-            notice_events.push(GameEvent {
-                kind: "match_voided".to_string(),
-                payload: json!({ "reason": outcome.reason }),
-            });
+            if !notice_events.iter().any(|e| e.kind == "match_voided") {
+                notice_events.push(GameEvent {
+                    kind: "match_voided".to_string(),
+                    payload: json!({ "reason": outcome.reason }),
+                });
+            }
             self.reset_to_waiting();
             self.broadcast_event(notice_events);
             return None;
         }
 
-        let players_json = self.capture_players_json();
+        let players_json = self
+            .match_roster_json
+            .clone()
+            .unwrap_or_else(|| self.capture_players_json());
         self.finalize_outcome_with_players(outcome, events, players_json)
     }
 
@@ -666,12 +735,13 @@ impl Room {
         events: Vec<GameEvent>,
         players_json: String,
     ) -> Option<MatchRecord> {
+        let roster_json = self.match_roster_json.take().unwrap_or(players_json);
         let outcome_json = serde_json::to_string(&outcome).unwrap_or_else(|_| "{}".to_string());
         let record = MatchRecord {
             id: Uuid::new_v4().to_string(),
             room_code: self.code.clone(),
             game_type: self.game_type.as_str().to_string(),
-            players_json,
+            players_json: roster_json,
             outcome_json,
             finished_at: Utc::now(),
         };
@@ -681,6 +751,9 @@ impl Room {
         self.pause = None;
         self.disconnect_deadlines.clear();
         self.clock.set_paused(true);
+        if self.connections.is_empty() {
+            self.all_disconnected_since = Some(Instant::now());
+        }
 
         self.broadcast_event(events);
         Some(record)
@@ -691,11 +764,15 @@ impl Room {
         self.game = None;
         self.outcome = None;
         self.pause = None;
+        self.match_roster_json = None;
         self.disconnect_deadlines.clear();
         self.forfeited_seats.clear();
         self.clock.reset();
         for seat in &mut self.seats {
             seat.ready = false;
+        }
+        if self.connections.is_empty() {
+            self.all_disconnected_since = Some(Instant::now());
         }
     }
 

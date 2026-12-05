@@ -134,9 +134,13 @@ pub trait Game: Send + Sync {
     fn active_timer_seats(&self) -> Vec<Seat> {
         self.current_turn().into_iter().collect()
     }
+    fn is_seat_eliminated(&self, _seat: Seat) -> bool {
+        false
+    }
     fn outcome(&self) -> Option<GameOutcome>;
 }
 
+#[allow(clippy::large_enum_variant)]
 pub enum GameEngine {
     Gomoku(gomoku::GomokuGame),
     Xiangqi(xiangqi::XiangqiGame),
@@ -243,6 +247,16 @@ impl GameEngine {
             Self::Doudizhu3(g) => g.active_timer_seats(),
             Self::Doudizhu4(g) => g.active_timer_seats(),
             Self::Junqi(g) => g.active_timer_seats(),
+        }
+    }
+
+    pub fn is_seat_eliminated(&self, seat: Seat) -> bool {
+        match self {
+            Self::Gomoku(g) => g.is_seat_eliminated(seat),
+            Self::Xiangqi(g) => g.is_seat_eliminated(seat),
+            Self::Doudizhu3(g) => g.is_seat_eliminated(seat),
+            Self::Doudizhu4(g) => g.is_seat_eliminated(seat),
+            Self::Junqi(g) => g.is_seat_eliminated(seat),
         }
     }
 

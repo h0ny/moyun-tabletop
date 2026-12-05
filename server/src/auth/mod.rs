@@ -106,19 +106,30 @@ impl LoginRateLimiter {
         }
     }
 
-    /// Checks whether the IP or username has exceeded the rate limit, recording this attempt
-    /// when permitted.
-    pub fn check_and_record(&self, ip: &str, username: &str) -> bool {
+    /// Checks whether the IP or username is currently below the failed-login rate limit.
+    pub fn is_allowed(&self, ip: &str, username: &str) -> bool {
         let now = Instant::now();
         let ip_key = format!("ip:{ip}");
         let user_key = format!("user:{}", username.trim().to_lowercase());
+        self.bucket_allows(&ip_key, now) && self.bucket_allows(&user_key, now)
+    }
 
-        if !self.bucket_allows(&ip_key, now) || !self.bucket_allows(&user_key, now) {
-            return false;
-        }
-
+    /// Records a failed login attempt for rate-limiting purposes.
+    pub fn record_failure(&self, ip: &str, username: &str) {
+        let now = Instant::now();
+        let ip_key = format!("ip:{ip}");
+        let user_key = format!("user:{}", username.trim().to_lowercase());
         self.record(&ip_key, now);
         self.record(&user_key, now);
+    }
+
+    /// Checks whether the IP or username has exceeded the rate limit, recording this attempt
+    /// when permitted.
+    pub fn check_and_record(&self, ip: &str, username: &str) -> bool {
+        if !self.is_allowed(ip, username) {
+            return false;
+        }
+        self.record_failure(ip, username);
         true
     }
 
@@ -419,20 +430,23 @@ async fn login(
     Json(req): Json<CredentialsRequest>,
 ) -> Result<(SignedCookieJar, Json<AuthUserResponse>), AuthError> {
     let trimmed = req.username.trim();
-    if !auth.rate_limiter.check_and_record(&ip, trimmed) {
+    if !auth.rate_limiter.is_allowed(&ip, trimmed) {
         return Err(AuthError::RateLimited);
     }
 
     if trimmed.is_empty() || req.password.is_empty() {
+        auth.rate_limiter.record_failure(&ip, trimmed);
         return Err(AuthError::InvalidCredentials);
     }
 
     let Some(user) = auth.db.find_user_by_username(trimmed).await? else {
+        auth.rate_limiter.record_failure(&ip, trimmed);
         return Err(AuthError::InvalidCredentials);
     };
 
     let valid = verify_password(req.password, user.password_hash).await?;
     if !valid {
+        auth.rate_limiter.record_failure(&ip, trimmed);
         return Err(AuthError::InvalidCredentials);
     }
 

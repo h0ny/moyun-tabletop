@@ -601,6 +601,8 @@ function renderHeaderAuthAndControls(): void {
   });
 }
 
+let lastRenderedRoomsSignature = '';
+
 function renderRooms(): void {
   const container = document.getElementById('rooms-container');
   const countBadge = document.getElementById('room-count-badge');
@@ -610,6 +612,17 @@ function renderRooms(): void {
     state.filter === 'all'
       ? state.rooms
       : state.rooms.filter((r) => r.game_type === state.filter);
+
+  const signature = JSON.stringify({
+    loading: state.loadingRooms,
+    filter: state.filter,
+    userId: state.user?.id ?? null,
+    rooms: filtered,
+  });
+  if (signature === lastRenderedRoomsSignature) {
+    return;
+  }
+  lastRenderedRoomsSignature = signature;
 
   if (countBadge) {
     countBadge.textContent = `${filtered.length} 间雅室`;

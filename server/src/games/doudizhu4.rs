@@ -693,7 +693,10 @@ impl Game for Doudizhu4Game {
             kitty,
             last_play: self.last_play.as_ref().map(|p| p.record.clone()),
             table_plays: self.table_plays.to_vec(),
-            can_pass: self.stage == Stage::Playing && self.last_play.is_some(),
+            can_pass: my_seat.is_some()
+                && my_seat == self.current_turn
+                && self.stage == Stage::Playing
+                && self.last_play.is_some(),
             multiplier: self.multiplier,
             bomb_count: self.bomb_count,
             revealed_hands,

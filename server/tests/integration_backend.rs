@@ -353,9 +353,10 @@ async fn auth_register_login_me_logout_secret_key_and_rate_limit() {
         .expect("me json");
     assert_eq!(me_again["user"]["username"], "棋手一号");
 
-    // Login rate limiting: we already used 2 attempts on this IP; make 10 more to hit 12, then 13th -> 429.
+    // Login rate limiting (failed logins only): we already had 1 failed attempt on this IP;
+    // make 11 more failed attempts to hit 12, then the 13th failed attempt -> 429.
     let rl_client = http_client();
-    for _ in 0..10 {
+    for _ in 0..11 {
         let resp = rl_client
             .post(server.url("/api/auth/login"))
             .json(&json!({ "username": "nobody", "password": "wrong" }))
@@ -766,11 +767,31 @@ async fn room_clock_respects_pause_increment_and_timeout() {
     let bank_before_move = clock.snapshot().bank_remaining_ms[0].expect("bank");
     assert!(bank_before_move < 10_000);
 
-    clock.on_move_applied(0, Phase::Playing, &[1]);
+    clock.on_move_applied(0, Phase::Playing, &[1], false);
     let snap = clock.snapshot();
-    assert_eq!(snap.bank_remaining_ms[0], Some(bank_before_move + 2000));
+    // flush_elapsed may deduct 0..2ms between tick() and on_move_applied()
+    let bank_after = snap.bank_remaining_ms[0].expect("bank after");
+    assert!(bank_after >= bank_before_move + 1950 && bank_after <= bank_before_move + 2000);
     assert_eq!(snap.turn_remaining_ms[0], None);
     assert_eq!(snap.turn_remaining_ms[1], Some(1000));
+
+    // Setup timer does not freeze on rapid actions faster than 500ms tick.
+    let mut setup_clock = RoomClock::new(
+        TimerConfig {
+            per_move_secs: Some(15),
+            total_secs: None,
+            increment_secs: None,
+            setup_secs: Some(10),
+        },
+        4,
+    );
+    setup_clock.start_for_game(Phase::Setup, &[0, 1, 2, 3]);
+    for _ in 0..4 {
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        setup_clock.on_move_applied(0, Phase::Setup, &[0, 1, 2, 3], false);
+    }
+    let rem = setup_clock.snapshot().turn_remaining_ms[0].expect("setup rem");
+    assert!(rem <= 9850, "setup timer should elapse despite rapid actions, got {rem}");
 
     // Wait >1000ms on seat 1 -> triggers timeout for seat 1.
     tokio::time::sleep(Duration::from_millis(1050)).await;

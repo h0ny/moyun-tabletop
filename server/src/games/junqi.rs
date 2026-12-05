@@ -142,6 +142,7 @@ pub struct JunqiView {
     pub no_capture_plies: u32,
     pub total_plies: u32,
     pub draw_offer_from: Option<Seat>,
+    pub draw_accepted: [bool; SEAT_COUNT],
     pub phase: Phase,
     pub outcome: Option<GameOutcome>,
 }
@@ -1379,6 +1380,7 @@ impl Game for JunqiGame {
             no_capture_plies: self.no_capture_plies,
             total_plies: self.total_plies,
             draw_offer_from: self.draw_offer_from,
+            draw_accepted: self.draw_accepted,
             phase: self.phase,
             outcome: self.outcome.clone(),
         }
@@ -1400,6 +1402,10 @@ impl Game for JunqiGame {
             Phase::Playing => self.current_turn.into_iter().collect(),
             Phase::Finished => Vec::new(),
         }
+    }
+
+    fn is_seat_eliminated(&self, seat: Seat) -> bool {
+        self.eliminated.get(seat).copied().unwrap_or(false)
     }
 
     fn outcome(&self) -> Option<GameOutcome> {

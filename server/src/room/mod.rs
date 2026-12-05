@@ -11,7 +11,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use axum_extra::extract::cookie::{Key, SignedCookieJar};
+use axum_extra::extract::cookie::Key;
 use dashmap::DashMap;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
@@ -285,9 +285,41 @@ async fn create_room(
     State(rooms): State<RoomManager>,
     AuthUser(user): AuthUser,
     Json(req): Json<CreateRoomRequest>,
-) -> Json<RoomResponse> {
+) -> Response {
+    if let Some(ref timer) = req.timer
+        && let Err((code, msg)) = validate_timer_config(timer)
+    {
+        return json_error(StatusCode::BAD_REQUEST, code, msg);
+    }
     let room = rooms.create_room(user, req).await;
-    Json(RoomResponse { room })
+    (StatusCode::OK, Json(RoomResponse { room })).into_response()
+}
+
+fn validate_timer_config(
+    timer: &crate::games::TimerConfig,
+) -> Result<(), (&'static str, &'static str)> {
+    const MAX_TIMER_SECS: u32 = 86_400;
+    if let Some(secs) = timer.per_move_secs
+        && (secs == 0 || secs > MAX_TIMER_SECS)
+    {
+        return Err(("invalid_timer", "每步限时需在 1 至 86400 秒之间"));
+    }
+    if let Some(secs) = timer.total_secs
+        && (secs == 0 || secs > MAX_TIMER_SECS)
+    {
+        return Err(("invalid_timer", "包干总时长需在 1 至 86400 秒之间"));
+    }
+    if let Some(secs) = timer.setup_secs
+        && (secs == 0 || secs > MAX_TIMER_SECS)
+    {
+        return Err(("invalid_timer", "布阵限时需在 1 至 86400 秒之间"));
+    }
+    if let Some(secs) = timer.increment_secs
+        && secs > MAX_TIMER_SECS
+    {
+        return Err(("invalid_timer", "每步加秒数值超出范围"));
+    }
+    Ok(())
 }
 
 async fn join_room(
@@ -336,17 +368,12 @@ async fn spectate_room(
 }
 
 async fn ws_room(
-    ws: WebSocketUpgrade,
     State(state): State<AppState>,
-    jar: SignedCookieJar,
+    AuthUser(user): AuthUser,
     AxumPath(id): AxumPath<String>,
     Query(query): Query<WsQuery>,
+    ws: WebSocketUpgrade,
 ) -> Response {
-    let user = match auth::require_session_user(&state.db, &jar).await {
-        Ok(user) => user,
-        Err(err) => return err.into_response(),
-    };
-
     let Some(handle) = state.rooms.find_room(&id).await else {
         return json_error(StatusCode::NOT_FOUND, "room_not_found", "房间不存在");
     };

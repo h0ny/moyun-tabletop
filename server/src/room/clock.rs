@@ -65,13 +65,50 @@ impl RoomClock {
     }
 
     pub fn set_paused(&mut self, paused: bool) {
-        if self.paused && !paused {
+        if !self.paused && paused {
+            self.flush_elapsed();
+        } else if self.paused && !paused {
             self.last_tick = Instant::now();
         }
         self.paused = paused;
     }
 
-    pub fn on_move_applied(&mut self, acting_seat: Seat, phase: Phase, active_seats: &[Seat]) {
+    /// Deducts elapsed wall time since `last_tick` from currently active seats so fast
+    /// sequential actions (e.g. Junqi setup swaps faster than the 500ms tick) never freeze clocks.
+    fn flush_elapsed(&mut self) {
+        let now = Instant::now();
+        let elapsed_ms = now.duration_since(self.last_tick).as_millis() as u64;
+        self.last_tick = now;
+
+        let Some(phase) = self.last_phase else {
+            return;
+        };
+        if self.paused || phase == Phase::Finished || elapsed_ms == 0 {
+            return;
+        }
+
+        let deduct_bank = phase == Phase::Playing || self.config.setup_secs.is_none();
+        for &seat in &self.last_active_seats {
+            if seat >= self.num_seats {
+                continue;
+            }
+            if let Some(turn_ms) = self.turn_remaining_ms[seat].as_mut() {
+                *turn_ms = turn_ms.saturating_sub(elapsed_ms);
+            }
+            if deduct_bank && let Some(bank_ms) = self.bank_remaining_ms[seat].as_mut() {
+                *bank_ms = bank_ms.saturating_sub(elapsed_ms);
+            }
+        }
+    }
+
+    pub fn on_move_applied(
+        &mut self,
+        acting_seat: Seat,
+        phase: Phase,
+        active_seats: &[Seat],
+        reset_actor_setup: bool,
+    ) {
+        self.flush_elapsed();
         let prev_phase = self.last_phase;
         let actor_was_active = self.last_active_seats.contains(&acting_seat);
 
@@ -87,11 +124,28 @@ impl RoomClock {
             *bank = bank.saturating_add(u64::from(inc_secs) * 1000);
         }
 
-        self.refresh_turn_timers(phase, active_seats, actor_was_active);
+        self.refresh_turn_timers(
+            phase,
+            active_seats,
+            actor_was_active,
+            if reset_actor_setup { Some(acting_seat) } else { None },
+        );
     }
 
     pub fn on_timeout_applied(&mut self, phase: Phase, active_seats: &[Seat]) {
-        self.refresh_turn_timers(phase, active_seats, true);
+        self.flush_elapsed();
+        self.refresh_turn_timers(phase, active_seats, true, None);
+    }
+
+    pub fn on_seat_eliminated(
+        &mut self,
+        eliminated_seat: Seat,
+        phase: Phase,
+        active_seats: &[Seat],
+    ) {
+        self.flush_elapsed();
+        let was_active = self.last_active_seats.contains(&eliminated_seat);
+        self.refresh_turn_timers(phase, active_seats, was_active, None);
     }
 
     fn refresh_turn_timers(
@@ -99,6 +153,7 @@ impl RoomClock {
         phase: Phase,
         active_seats: &[Seat],
         reset_playing_active: bool,
+        reset_setup_seat: Option<Seat>,
     ) {
         let prev_phase = self.last_phase;
 
@@ -131,6 +186,7 @@ impl RoomClock {
                     }
                     let newly_active = prev_phase != Some(Phase::Setup)
                         || !self.last_active_seats.contains(&seat)
+                        || reset_setup_seat == Some(seat)
                         || self.turn_remaining_ms[seat] == Some(0);
                     if newly_active {
                         self.turn_remaining_ms[seat] = setup_ms;

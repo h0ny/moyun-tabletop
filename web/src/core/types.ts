@@ -305,6 +305,7 @@ export interface JunqiView {
   no_capture_plies: number;
   total_plies: number;
   draw_offer_from: Seat | null;
+  draw_accepted?: boolean[];
   phase: Phase;
   outcome: GameOutcome | null;
 }

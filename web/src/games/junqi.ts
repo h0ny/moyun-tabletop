@@ -285,12 +285,14 @@ export class JunqiRenderer implements GameRenderer {
       `;
     }
 
-    // Draw offer banner
+    // Draw offer banner (hidden for eliminated players or seats that already accepted)
     const drawBanner =
       isPlaying &&
       mySeat !== null &&
+      !view.eliminated[mySeat] &&
       view.draw_offer_from !== null &&
-      view.draw_offer_from !== mySeat
+      view.draw_offer_from !== mySeat &&
+      !(view.draw_accepted?.[mySeat] ?? false)
         ? `
           <div class="notice-banner" role="alert">
             <span>${this.ctx.getSeatName(view.draw_offer_from)} 提议和棋</span>
