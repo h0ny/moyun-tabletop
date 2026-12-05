@@ -1,7 +1,13 @@
+pub mod postgres;
+pub mod sqlite;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+use self::postgres::PostgresStore;
+use self::sqlite::SqliteStore;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct User {
@@ -43,4 +49,75 @@ pub trait Storage: Send + Sync {
     async fn save_match_record(&self, record: &MatchRecord) -> Result<(), DbError>;
     async fn health_check(&self) -> Result<(), DbError>;
     fn backend_name(&self) -> &'static str;
+}
+
+#[derive(Debug, Clone)]
+pub enum Database {
+    Sqlite(SqliteStore),
+    Postgres(PostgresStore),
+}
+
+impl Database {
+    /// Connects to PostgreSQL when `database_url` starts with `postgres://` or `postgresql://`,
+    /// and SQLite otherwise, running the matching SQLx migrations automatically.
+    pub async fn connect(database_url: &str) -> Result<Self, DbError> {
+        let trimmed = database_url.trim();
+        if trimmed.starts_with("postgres://") || trimmed.starts_with("postgresql://") {
+            Ok(Self::Postgres(PostgresStore::connect(trimmed).await?))
+        } else {
+            Ok(Self::Sqlite(SqliteStore::connect(trimmed).await?))
+        }
+    }
+
+    pub async fn list_match_records(&self, limit: i64) -> Result<Vec<MatchRecord>, DbError> {
+        match self {
+            Self::Sqlite(store) => store.list_match_records(limit).await,
+            Self::Postgres(store) => store.list_match_records(limit).await,
+        }
+    }
+}
+
+#[async_trait]
+impl Storage for Database {
+    async fn create_user(&self, user: &User) -> Result<(), DbError> {
+        match self {
+            Self::Sqlite(store) => store.create_user(user).await,
+            Self::Postgres(store) => store.create_user(user).await,
+        }
+    }
+
+    async fn find_user_by_username(&self, username: &str) -> Result<Option<User>, DbError> {
+        match self {
+            Self::Sqlite(store) => store.find_user_by_username(username).await,
+            Self::Postgres(store) => store.find_user_by_username(username).await,
+        }
+    }
+
+    async fn find_user_by_id(&self, id: &str) -> Result<Option<User>, DbError> {
+        match self {
+            Self::Sqlite(store) => store.find_user_by_id(id).await,
+            Self::Postgres(store) => store.find_user_by_id(id).await,
+        }
+    }
+
+    async fn save_match_record(&self, record: &MatchRecord) -> Result<(), DbError> {
+        match self {
+            Self::Sqlite(store) => store.save_match_record(record).await,
+            Self::Postgres(store) => store.save_match_record(record).await,
+        }
+    }
+
+    async fn health_check(&self) -> Result<(), DbError> {
+        match self {
+            Self::Sqlite(store) => store.health_check().await,
+            Self::Postgres(store) => store.health_check().await,
+        }
+    }
+
+    fn backend_name(&self) -> &'static str {
+        match self {
+            Self::Sqlite(store) => store.backend_name(),
+            Self::Postgres(store) => store.backend_name(),
+        }
+    }
 }

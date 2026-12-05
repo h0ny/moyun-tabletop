@@ -1,11 +1,13 @@
 :root {
   color-scheme: light;
 
-  /* Ink-Wash Xuan-Paper Palette ("水墨宣纸") */
+  /* === Layer 1 & 2: Ink-Wash Xuan-Paper Palette ("水墨宣纸") === */
   --paper-bg: #f4efe6;
   --paper-surface: #fbf8f1;
   --paper-elevated: #fffdf8;
   --paper-wash: #eae2d3;
+  --paper-glass: rgba(251, 248, 241, 0.84);
+  --paper-glass-strong: rgba(255, 253, 248, 0.94);
   --paper-border: rgba(38, 34, 29, 0.14);
   --paper-border-strong: rgba(38, 34, 29, 0.28);
 
@@ -13,65 +15,107 @@
   --ink-900: #1b1917;
   --ink-800: #2e2a25;
   --ink-600: #595248;
-  --ink-400: #877e71;
+  --ink-400: #766d61;
   --ink-200: #cfc6b8;
+  --ink-100: rgba(27, 25, 23, 0.06);
 
-  /* Vermilion Seal & Accents */
+  /* Vermilion Seal & Semantic Accents */
   --seal-red: #b5342a;
   --seal-red-hover: #962820;
-  --seal-red-soft: rgba(181, 52, 42, 0.12);
+  --seal-red-active: #7d1f18;
+  --seal-red-soft: rgba(181, 52, 42, 0.11);
+  --seal-red-ring: rgba(181, 52, 42, 0.32);
+
   --jade-green: #2c6e58;
   --jade-green-soft: rgba(44, 110, 88, 0.12);
   --indigo-blue: #2f5178;
   --indigo-blue-soft: rgba(47, 81, 120, 0.12);
-  --ochre-gold: #a67428;
-  --ochre-gold-soft: rgba(166, 116, 40, 0.14);
+  --ochre-gold: #9a691e;
+  --ochre-gold-soft: rgba(154, 105, 30, 0.14);
 
-  /* Junqi 4-Team Accessible Colors */
-  --team-0: #b5342a; /* 朱红 */
-  --team-1: #2f5178; /* 靛青 */
-  --team-2: #a67428; /* 赭黄 */
-  --team-3: #2c6e58; /* 松绿 */
+  /* Board Materials */
+  --board-wood: #e7d8be;
+  --board-wood-deep: #d6c29f;
+  --board-wood-edge: #a78e67;
+  --board-line: #40372d;
+  --board-river-ink: rgba(46, 42, 37, 0.56);
+
+  /* Junqi 4-Team Accessible Colors (paired with distinct geometric emblems) */
+  --team-0: #b5342a; /* 朱红 ● */
+  --team-0-soft: rgba(181, 52, 42, 0.14);
+  --team-1: #2f5178; /* 靛青 ◆ */
+  --team-1-soft: rgba(47, 81, 120, 0.14);
+  --team-2: #9a691e; /* 赭黄 ▲ */
+  --team-2-soft: rgba(154, 105, 30, 0.15);
+  --team-3: #2c6e58; /* 松绿 ■ */
+  --team-3-soft: rgba(44, 110, 88, 0.14);
 
   /* Typography */
   --font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", Georgia, serif;
   --font-sans: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
 
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+
+  /* Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
   /* Radii & Shadows */
   --radius-sm: 4px;
   --radius-md: 8px;
   --radius-lg: 14px;
+  --radius-pill: 999px;
   --shadow-paper: 0 2px 10px rgba(27, 25, 23, 0.06), 0 1px 2px rgba(27, 25, 23, 0.08);
   --shadow-card: 0 12px 32px rgba(27, 25, 23, 0.09), 0 2px 6px rgba(27, 25, 23, 0.06);
-  --shadow-piece: 0 6px 12px rgba(27, 25, 23, 0.24), 0 2px 3px rgba(27, 25, 23, 0.18);
+  --shadow-modal: 0 24px 64px rgba(27, 25, 23, 0.2), 0 4px 14px rgba(27, 25, 23, 0.08);
+  --shadow-piece: 0 5px 10px rgba(27, 25, 23, 0.26), 0 2px 3px rgba(27, 25, 23, 0.18);
+
+  /* Focus Ring */
+  --focus-ring: 0 0 0 2px var(--paper-elevated), 0 0 0 4px var(--seal-red);
 
   /* Motion Tokens */
+  --dur-instant: 60ms;
   --dur-fast: 150ms;
-  --dur-base: 260ms;
-  --dur-slow: 520ms;
+  --dur-base: 240ms;
+  --dur-slow: 460ms;
   --ease-ink: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-settle: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --ease-settle: cubic-bezier(0.34, 1.38, 0.64, 1);
+
+  /* Touch Target Minimum */
+  --tap-min: 44px;
 
   /* Z-Layers */
   --z-canvas: 0;
+  --z-grain: 2;
   --z-content: 10;
   --z-sticky: 20;
-  --z-dropdown: 40;
-  --z-modal: 60;
-  --z-toast: 80;
+  --z-dropdown: 50;
+  --z-modal: 70;
+  --z-overlay: 80;
+  --z-toast: 90;
 }
 
-* {
-  box-sizing: border-box;
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-instant: 1ms;
+    --dur-fast: 1ms;
+    --dur-base: 1ms;
+    --dur-slow: 1ms;
+  }
 }
 
-html, body {
-  margin: 0;
-  padding: 0;
-  min-height: 100%;
-  background-color: var(--paper-bg);
-  color: var(--ink-900);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
+html {
+  color-scheme: light;
 }

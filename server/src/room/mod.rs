@@ -1,1 +1,370 @@
-// Owned by backend-core worker
+pub mod clock;
+pub mod instance;
+pub mod ws;
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::{FromRef, Path as AxumPath, Query, State, WebSocketUpgrade};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use axum_extra::extract::cookie::{Key, SignedCookieJar};
+use dashmap::DashMap;
+use rand::Rng;
+use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
+use tower_http::compression::CompressionLayer;
+use tower_http::services::{ServeDir, ServeFile};
+use tower_http::trace::TraceLayer;
+use uuid::Uuid;
+
+use crate::auth::{self, AuthState, AuthUser};
+use crate::db::{Database, Storage};
+use crate::protocol::{CreateRoomRequest, RoomSummary, UserPublic};
+
+use self::instance::{Room, RoomConfig};
+use self::ws::persist_match_record;
+
+pub type RoomHandle = Arc<Mutex<Room>>;
+
+const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const DEFAULT_PAUSE_GRACE: Duration = Duration::from_secs(60);
+const DEFAULT_EMPTY_ROOM_TTL: Duration = Duration::from_secs(120);
+const TICK_INTERVAL: Duration = Duration::from_millis(500);
+
+#[derive(Clone)]
+pub struct RoomManager {
+    rooms: Arc<DashMap<String, RoomHandle>>,
+    db: Database,
+    pause_grace: Duration,
+    empty_ttl: Duration,
+}
+
+impl RoomManager {
+    pub fn new(db: Database) -> Self {
+        Self::with_timeouts(db, DEFAULT_PAUSE_GRACE, DEFAULT_EMPTY_ROOM_TTL)
+    }
+
+    pub fn with_timeouts(db: Database, pause_grace: Duration, empty_ttl: Duration) -> Self {
+        Self {
+            rooms: Arc::new(DashMap::new()),
+            db,
+            pause_grace,
+            empty_ttl,
+        }
+    }
+
+    pub async fn list_rooms(&self) -> Vec<RoomSummary> {
+        let handles: Vec<RoomHandle> = self.rooms.iter().map(|e| Arc::clone(e.value())).collect();
+        let mut summaries = Vec::with_capacity(handles.len());
+        for handle in handles {
+            let guard = handle.lock().await;
+            summaries.push(guard.summary());
+        }
+        summaries.sort_by(|a, b| a.code.cmp(&b.code));
+        summaries
+    }
+
+    pub async fn create_room(&self, host: UserPublic, req: CreateRoomRequest) -> RoomSummary {
+        let id = Uuid::new_v4().to_string();
+        let code = self.generate_unique_code().await;
+        let name = req
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(32).collect::<String>())
+            .unwrap_or_else(|| format!("{} #{}", req.game_type.display_name(), code));
+        let timer = req.timer.unwrap_or_else(|| req.game_type.default_timer());
+
+        let room = Room::new(
+            RoomConfig {
+                id: id.clone(),
+                code,
+                name,
+                game_type: req.game_type,
+                timer,
+                pause_grace: self.pause_grace,
+                empty_ttl: self.empty_ttl,
+            },
+            host,
+        );
+        let summary = room.summary();
+        let handle = Arc::new(Mutex::new(room));
+
+        self.rooms.insert(id.clone(), Arc::clone(&handle));
+        self.spawn_ticker(id, handle);
+
+        summary
+    }
+
+    pub async fn find_room(&self, id_or_code: &str) -> Option<RoomHandle> {
+        if let Some(entry) = self.rooms.get(id_or_code) {
+            return Some(Arc::clone(entry.value()));
+        }
+
+        let needle = id_or_code.trim().to_uppercase();
+        let handles: Vec<RoomHandle> = self.rooms.iter().map(|e| Arc::clone(e.value())).collect();
+        for handle in handles {
+            let guard = handle.lock().await;
+            if guard.code == needle {
+                return Some(Arc::clone(&handle));
+            }
+        }
+        None
+    }
+
+    async fn generate_unique_code(&self) -> String {
+        for _ in 0..32 {
+            let code = random_room_code();
+            if self.find_room(&code).await.is_none() {
+                return code;
+            }
+        }
+        random_room_code()
+    }
+
+    fn spawn_ticker(&self, room_id: String, handle: RoomHandle) {
+        let rooms = Arc::clone(&self.rooms);
+        let db = self.db.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(TICK_INTERVAL);
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                if !rooms.contains_key(&room_id) {
+                    break;
+                }
+
+                let (records, destroy) = {
+                    let mut guard = handle.lock().await;
+                    guard.on_tick()
+                };
+
+                for rec in records {
+                    persist_match_record(&db, &rec).await;
+                }
+
+                if destroy {
+                    rooms.remove(&room_id);
+                    tracing::info!(room_id = %room_id, "auto-destroyed empty room");
+                    break;
+                }
+            }
+        });
+    }
+}
+
+fn random_room_code() -> String {
+    let mut rng = rand::thread_rng();
+    (0..4)
+        .map(|_| {
+            let idx = rng.gen_range(0..CODE_ALPHABET.len());
+            CODE_ALPHABET[idx] as char
+        })
+        .collect()
+}
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: Database,
+    pub auth: AuthState,
+    pub rooms: RoomManager,
+}
+
+impl AppState {
+    pub fn new(db: Database, cookie_key: Key) -> Self {
+        let auth = AuthState::new(db.clone(), cookie_key);
+        let rooms = RoomManager::new(db.clone());
+        Self { db, auth, rooms }
+    }
+
+    pub fn with_room_timeouts(
+        db: Database,
+        cookie_key: Key,
+        pause_grace: Duration,
+        empty_ttl: Duration,
+    ) -> Self {
+        let auth = AuthState::new(db.clone(), cookie_key);
+        let rooms = RoomManager::with_timeouts(db.clone(), pause_grace, empty_ttl);
+        Self { db, auth, rooms }
+    }
+}
+
+impl FromRef<AppState> for AuthState {
+    fn from_ref(state: &AppState) -> Self {
+        state.auth.clone()
+    }
+}
+
+impl FromRef<AppState> for Key {
+    fn from_ref(state: &AppState) -> Self {
+        state.auth.cookie_key.clone()
+    }
+}
+
+impl FromRef<AppState> for RoomManager {
+    fn from_ref(state: &AppState) -> Self {
+        state.rooms.clone()
+    }
+}
+
+/// Builds the full HTTP + WebSocket Axum router including `/healthz`, auth, rooms, WS, and
+/// static file serving from `web_dist_dir` (with `index.html` fallback).
+pub fn build_app(state: AppState, web_dist_dir: &Path) -> Router {
+    let index_file = web_dist_dir.join("index.html");
+    let static_service = ServeDir::new(web_dist_dir).fallback(ServeFile::new(index_file));
+
+    build_api_app(state)
+        .fallback_service(static_service)
+        .layer(CompressionLayer::new())
+        .layer(TraceLayer::new_for_http())
+}
+
+/// Builds the API + WebSocket router without static file serving (convenient for backend tests).
+pub fn build_api_app(state: AppState) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .merge(auth::auth_router::<AppState>())
+        .route("/api/rooms", get(list_rooms).post(create_room))
+        .route("/api/rooms/{id}/join", post(join_room))
+        .route("/api/rooms/{id}/spectate", post(spectate_room))
+        .route("/ws/rooms/{id}", get(ws_room))
+        .with_state(state)
+}
+
+async fn healthz(State(state): State<AppState>) -> Response {
+    let backend = state.db.backend_name();
+    match state.db.health_check().await {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "ok": true, "db": backend })),
+        )
+            .into_response(),
+        Err(err) => {
+            tracing::error!(error = %err, db = backend, "health check failed");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "ok": false, "db": backend })),
+            )
+                .into_response()
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct RoomsResponse {
+    rooms: Vec<RoomSummary>,
+}
+
+#[derive(Serialize)]
+struct RoomResponse {
+    room: RoomSummary,
+}
+
+#[derive(Serialize)]
+struct JoinRoomResponse {
+    room: RoomSummary,
+    seat: usize,
+}
+
+#[derive(Deserialize)]
+struct WsQuery {
+    mode: Option<String>,
+}
+
+async fn list_rooms(State(rooms): State<RoomManager>) -> Json<RoomsResponse> {
+    let list = rooms.list_rooms().await;
+    Json(RoomsResponse { rooms: list })
+}
+
+async fn create_room(
+    State(rooms): State<RoomManager>,
+    AuthUser(user): AuthUser,
+    Json(req): Json<CreateRoomRequest>,
+) -> Json<RoomResponse> {
+    let room = rooms.create_room(user, req).await;
+    Json(RoomResponse { room })
+}
+
+async fn join_room(
+    State(rooms): State<RoomManager>,
+    AuthUser(user): AuthUser,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    let Some(handle) = rooms.find_room(&id).await else {
+        return json_error(StatusCode::NOT_FOUND, "room_not_found", "房间不存在");
+    };
+
+    let mut guard = handle.lock().await;
+    match guard.join_seat(&user) {
+        Ok(seat) => (
+            StatusCode::OK,
+            Json(JoinRoomResponse {
+                room: guard.summary(),
+                seat,
+            }),
+        )
+            .into_response(),
+        Err((code, msg)) => json_error(StatusCode::CONFLICT, code, msg),
+    }
+}
+
+async fn spectate_room(
+    State(rooms): State<RoomManager>,
+    AuthUser(user): AuthUser,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    let Some(handle) = rooms.find_room(&id).await else {
+        return json_error(StatusCode::NOT_FOUND, "room_not_found", "房间不存在");
+    };
+
+    let mut guard = handle.lock().await;
+    match guard.join_spectator(&user) {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(RoomResponse {
+                room: guard.summary(),
+            }),
+        )
+            .into_response(),
+        Err((code, msg)) => json_error(StatusCode::CONFLICT, code, msg),
+    }
+}
+
+async fn ws_room(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+    jar: SignedCookieJar,
+    AxumPath(id): AxumPath<String>,
+    Query(query): Query<WsQuery>,
+) -> Response {
+    let user = match auth::require_session_user(&state.db, &jar).await {
+        Ok(user) => user,
+        Err(err) => return err.into_response(),
+    };
+
+    let Some(handle) = state.rooms.find_room(&id).await else {
+        return json_error(StatusCode::NOT_FOUND, "room_not_found", "房间不存在");
+    };
+
+    let prefer_spectate = query.mode.as_deref() == Some("spectate");
+    let db = state.db.clone();
+
+    ws.on_upgrade(move |socket| ws::handle_socket(socket, handle, db, user, prefer_spectate))
+}
+
+fn json_error(status: StatusCode, code: &str, message: &str) -> Response {
+    (
+        status,
+        Json(serde_json::json!({
+            "code": code,
+            "error": message,
+            "message": message,
+        })),
+    )
+        .into_response()
+}
