@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="moyun-mono-title">
+  <title id="moyun-mono-title">墨韵棋社单色水墨徽标</title>
+  <g fill="none" stroke="#1b1917">
+    <rect x="4" y="4" width="56" height="56" rx="9" fill="#1b1917"/>
+    <rect x="8.5" y="8.5" width="47" height="47" rx="5.5" stroke="#fbf8f1" stroke-width="1.4" stroke-opacity="0.72"/>
+    <line x1="16" y1="32" x2="48" y2="32" stroke="#fbf8f1" stroke-width="1.35" stroke-opacity="0.55" stroke-linecap="round"/>
+    <line x1="32" y1="16" x2="32" y2="48" stroke="#fbf8f1" stroke-width="1.35" stroke-opacity="0.55" stroke-linecap="round"/>
+    <circle cx="32" cy="32" r="2.2" fill="#fbf8f1" stroke="none"/>
+    <circle cx="24" cy="24" r="7.2" fill="#1b1917" stroke="#fbf8f1" stroke-width="1.5"/>
+    <circle cx="40" cy="40" r="7.4" fill="#fbf8f1" stroke="none"/>
+  </g>
+</svg>

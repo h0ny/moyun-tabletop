@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="moyun-icon-title moyun-icon-desc">
+  <title id="moyun-icon-title">墨韵棋社徽标</title>
+  <desc id="moyun-icon-desc">朱红印章内嵌棋盘交点与黑白双子，象征水墨棋牌对弈</desc>
+  <defs>
+    <linearGradient id="cinnabar" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c43b30"/>
+      <stop offset="100%" stop-color="#962820"/>
+    </linearGradient>
+    <radialGradient id="inkStone" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#433e38"/>
+      <stop offset="100%" stop-color="#141210"/>
+    </radialGradient>
+  </defs>
+  <g id="seal-frame">
+    <rect x="4" y="4" width="56" height="56" rx="9" fill="url(#cinnabar)"/>
+    <rect x="8.5" y="8.5" width="47" height="47" rx="5.5" fill="none" stroke="#fbf8f1" stroke-width="1.4" stroke-opacity="0.72"/>
+    <path d="M55.5 22 v4 M8.5 40 v3" stroke="#962820" stroke-width="2.2"/>
+  </g>
+  <g id="board-grid" stroke="#fbf8f1" stroke-width="1.35" stroke-opacity="0.58" stroke-linecap="round">
+    <line x1="16" y1="32" x2="48" y2="32"/>
+    <line x1="32" y1="16" x2="32" y2="48"/>
+    <circle cx="32" cy="32" r="2.2" fill="#fbf8f1" stroke="none" fill-opacity="0.85"/>
+  </g>
+  <g id="go-stones">
+    <circle cx="24" cy="24" r="7.4" fill="url(#inkStone)" stroke="#fbf8f1" stroke-width="1.2" stroke-opacity="0.88"/>
+    <circle cx="22" cy="21.5" r="1.9" fill="#fbf8f1" fill-opacity="0.28"/>
+    <circle cx="40" cy="40" r="7.4" fill="#fbf8f1"/>
+    <circle cx="38" cy="37.8" r="2.1" fill="#ffffff"/>
+    <circle cx="40" cy="40" r="7.4" fill="none" stroke="#7d2019" stroke-width="1" stroke-opacity="0.35"/>
+  </g>
+</svg>

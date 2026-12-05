@@ -56,13 +56,23 @@
 }
 
 .room-code-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  padding: 3px 8px;
+  padding: 4px 10px;
   background: var(--paper-wash);
   border: 1px solid var(--paper-border);
   border-radius: 4px;
   color: var(--ink-800);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-ink), background-color var(--dur-fast) var(--ease-ink);
+}
+
+.room-code-chip:hover {
+  border-color: var(--seal-red);
+  background: var(--paper-elevated);
 }
 
 .spectator-pill {

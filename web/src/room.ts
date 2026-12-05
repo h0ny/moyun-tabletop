@@ -138,8 +138,11 @@ class RoomController {
           </a>
           <div class="room-header__title">
             <span class="seal-stamp" id="hdr-game-seal">棋社</span>
-            <h1 class="room-header__name" id="hdr-room-name">正在入室…</h1>
-            <span class="room-code-chip" id="hdr-room-code">#----</span>
+            <h1 class="room-header__name" id="hdr-room-name">正在进入…</h1>
+            <button type="button" class="room-code-chip" id="hdr-room-code" title="点击复制房间号与邀请链接">
+              <span id="hdr-room-code-text">#----</span>
+              ${ICONS.copy}
+            </button>
           </div>
         </div>
         <div class="room-header__right">
@@ -207,6 +210,17 @@ class RoomController {
         </div>
       </div>
     `;
+
+    document.getElementById('hdr-room-code')?.addEventListener('click', async () => {
+      if (!this.snapshot) return;
+      const inviteText = `墨韵棋社 房间 #${this.snapshot.code}（${GAME_LABELS[this.snapshot.game_type]}）：${window.location.href}`;
+      try {
+        await navigator.clipboard.writeText(inviteText);
+        showToast(`已复制房号 #${this.snapshot.code} 与链接`, 'success', 2200);
+      } catch {
+        showToast(`房间号：#${this.snapshot.code}`, 'info', 2500);
+      }
+    });
 
     document.getElementById('btn-rules')?.addEventListener('click', () => {
       if (this.snapshot) {
@@ -284,7 +298,7 @@ class RoomController {
   private syncHeader(snap: RoomSnapshot): void {
     const seal = document.getElementById('hdr-game-seal');
     const nameEl = document.getElementById('hdr-room-name');
-    const codeEl = document.getElementById('hdr-room-code');
+    const codeEl = document.getElementById('hdr-room-code-text');
     const specCountEl = document.getElementById('hdr-spectator-count');
 
     if (seal) seal.textContent = GAME_SHORT_SEALS[snap.game_type];

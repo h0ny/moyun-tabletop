@@ -48,6 +48,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+/* === Health Endpoint === */
+export async function fetchHealth(): Promise<{ ok: boolean; db: string }> {
+  return request<{ ok: boolean; db: string }>('/healthz', { method: 'GET' });
+}
+
 /* === Auth Endpoints === */
 export async function fetchMe(): Promise<UserPublic | null> {
   const data = await request<{ user: UserPublic | null }>('/api/auth/me', {
@@ -123,10 +128,10 @@ export const GAME_SHORT_SEALS: Record<GameType, string> = {
 };
 
 export const ROOM_STATUS_LABELS: Record<RoomStatus, string> = {
-  waiting: '候弈中',
+  waiting: '等待中',
   playing: '对局中',
   paused: '暂停中',
-  finished: '已终局',
+  finished: '已结束',
 };
 
 export function formatTimerBadge(timer: TimerConfig | null | undefined): string {

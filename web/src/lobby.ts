@@ -5,6 +5,7 @@ import './styles/lobby.css';
 import {
   ApiError,
   createRoom,
+  fetchHealth,
   fetchMe,
   formatTimerBadge,
   GAME_LABELS,
@@ -53,7 +54,51 @@ const TIMER_PRESETS: Array<{ value: TimerPreset; label: string; meta: string }> 
   { value: 'custom', label: '自定义计时', meta: '手动配置' },
 ];
 
+const GAME_PROOF_SPECS: Array<{
+  type: GameType;
+  title: string;
+  players: string;
+  spec: string;
+}> = [
+  {
+    type: 'gomoku',
+    title: '五子棋',
+    players: '2人',
+    spec: '15×15 自由规则，五连及长连胜，可选包干或步时。',
+  },
+  {
+    type: 'xiangqi',
+    title: '中国象棋',
+    players: '2人',
+    spec: 'WXF 2018 完整棋例，含将/杀/捉、真假根与困毙判负。',
+  },
+  {
+    type: 'doudizhu3',
+    title: '三人斗地主',
+    players: '3人',
+    spec: '2016 竞技二打一标准，含叫分、加倍/再加倍与春天。',
+  },
+  {
+    type: 'doudizhu4',
+    title: '四人斗地主',
+    players: '4人',
+    spec: '两副牌 108 张 rule90，8 张亮底，含天王炸弹与 4–8 炸。',
+  },
+  {
+    type: 'junqi',
+    title: '四国军棋',
+    players: '4人 2v2',
+    spec: '129 点铁路网暗棋，行营安全岛，司令阵亡亮军旗。',
+  },
+];
+
 const STORAGE_3D_KEY = 'moyun_3d_enabled';
+
+type PendingAction =
+  | { kind: 'create'; gameType?: GameType }
+  | { kind: 'join'; room: RoomSummary }
+  | { kind: 'spectate'; room: RoomSummary }
+  | { kind: 'join_code'; code: string };
 
 const state: {
   user: UserPublic | null;
@@ -64,6 +109,8 @@ const state: {
   lobby3d: Lobby3DController | null;
   authMode: 'login' | 'register';
   navigating: boolean;
+  dbBackend: string | null;
+  pendingAction: PendingAction | null;
 } = {
   user: null,
   rooms: [],
@@ -71,8 +118,10 @@ const state: {
   loadingRooms: true,
   is3DEnabled: loadInitial3DPreference(),
   lobby3d: null,
-  authMode: 'login',
+  authMode: 'register',
   navigating: false,
+  dbBackend: null,
+  pendingAction: null,
 };
 
 let refreshTimer: number | null = null;
@@ -198,23 +247,41 @@ function renderShell(): void {
   app.innerHTML = `
     <header class="lobby-header">
       <a class="brand-lockup" href="/">
-        <span class="seal-stamp seal-stamp--square" aria-hidden="true">墨</span>
-        <span class="brand-lockup__title">墨韵棋社</span>
+        <span class="brand-lockup__mark" aria-hidden="true">${ICONS.logoMark}</span>
+        <span class="brand-lockup__text">
+          <span class="brand-lockup__title">墨韵棋社</span>
+          <span class="brand-lockup__sub">LAN TABLETOP</span>
+        </span>
       </a>
       <div class="header-actions" id="header-actions"></div>
     </header>
 
     <div class="lobby-main">
       <section class="lobby-hero" aria-label="对弈入口">
-        <h1 class="lobby-hero__heading">铺纸研墨，择席对弈</h1>
+        <div class="lobby-hero__copy">
+          <h1 class="lobby-hero__heading">局域网棋牌室</h1>
+          <p class="lobby-hero__lead">五子棋、中国象棋、三/四人斗地主与四国军棋。同一局域网打开即玩，支持观战与 60 秒断线回座。</p>
+        </div>
         <div class="lobby-hero__cta">
+          <form class="quick-join-form" id="quick-join-form" novalidate>
+            <input
+              id="quick-join-code"
+              name="roomCode"
+              class="quick-join-input"
+              type="text"
+              maxlength="8"
+              autocomplete="off"
+              aria-label="输入 4 位房间号"
+              placeholder="输入房号"
+            />
+            <button type="submit" class="btn btn--secondary btn--sm">进房</button>
+          </form>
           <button type="button" class="btn btn--primary" id="btn-open-create">
             ${ICONS.plus}
             <span>创建房间</span>
           </button>
-          <button type="button" class="btn btn--secondary" id="btn-refresh-rooms">
+          <button type="button" class="btn btn--ghost btn--icon" id="btn-refresh-rooms" aria-label="刷新房间列表" title="刷新房间列表">
             ${ICONS.refresh}
-            <span>刷新</span>
           </button>
         </div>
       </section>
@@ -234,40 +301,79 @@ function renderShell(): void {
           ).join('')}
         </div>
         <div class="filter-meta">
-          <span class="badge badge--neutral" id="room-count-badge">0 间雅室</span>
+          <span class="badge badge--neutral" id="server-status-badge" hidden></span>
+          <span class="badge badge--neutral" id="room-count-badge">0 个房间</span>
         </div>
       </section>
 
       <section id="rooms-container" aria-live="polite"></section>
+
+      <section class="proof-section" aria-label="支持棋牌与规则机制">
+        <div class="proof-games-grid" id="proof-games-grid">
+          ${GAME_PROOF_SPECS.map(
+            (g) => `
+              <article class="proof-game-card" data-proof-game="${g.type}">
+                <div>
+                  <div class="proof-game-card__head">
+                    <h2 class="proof-game-card__title">${g.title}</h2>
+                    <span class="seal-stamp">${GAME_SHORT_SEALS[g.type]}</span>
+                  </div>
+                  <p class="proof-game-card__spec">${g.spec}</p>
+                </div>
+                <div class="proof-game-card__foot">
+                  <span class="proof-game-card__players">${g.players}</span>
+                  <button type="button" class="btn btn--ghost btn--sm" data-quick-create="${g.type}">开一局</button>
+                </div>
+              </article>
+            `
+          ).join('')}
+        </div>
+
+        <div class="mechanism-strip" aria-label="对局运行机制">
+          <div class="mechanism-step">
+            <span class="mechanism-step__num">01</span>
+            <span><strong>注册入座</strong>：起名设密即开玩，Cookie 自动保持会话。</span>
+          </div>
+          <div class="mechanism-step">
+            <span class="mechanism-step__num">02</span>
+            <span><strong>服务端裁决</strong>：规则仅在 Rust 校验，观战与对手绝不收到暗子或手牌。</span>
+          </div>
+          <div class="mechanism-step">
+            <span class="mechanism-step__num">03</span>
+            <span><strong>断线续局</strong>：意外掉线自动暂停 60 秒，刷新页面直接回到原座位。</span>
+          </div>
+        </div>
+      </section>
     </div>
 
     <!-- Auth Modal -->
     <div class="modal-backdrop" id="auth-modal-backdrop" hidden>
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" id="auth-modal">
         <div class="modal__header">
-          <h2 class="modal__title" id="auth-modal-title">入席凭据</h2>
+          <h2 class="modal__title" id="auth-modal-title">登录 / 注册</h2>
           <button type="button" class="btn btn--ghost btn--icon" id="btn-close-auth" aria-label="关闭">
             ${ICONS.close}
           </button>
         </div>
         <div class="modal__body">
           <div class="auth-tabs" role="tablist">
-            <button type="button" class="auth-tab" role="tab" data-auth-mode="login" aria-selected="true">登录</button>
-            <button type="button" class="auth-tab" role="tab" data-auth-mode="register" aria-selected="false">注册</button>
+            <button type="button" class="auth-tab" role="tab" data-auth-mode="login" aria-selected="false">登录</button>
+            <button type="button" class="auth-tab" role="tab" data-auth-mode="register" aria-selected="true">注册新账号</button>
           </div>
           <form id="auth-form" class="modal__body" novalidate>
             <div class="field">
-              <label class="field__label" for="auth-username">名号</label>
+              <label class="field__label" for="auth-username">用户名</label>
               <input id="auth-username" name="username" class="input" type="text" autocomplete="username" minlength="2" maxlength="20" required placeholder="2–20 位字符" />
             </div>
             <div class="field">
-              <label class="field__label" for="auth-password">口令</label>
-              <input id="auth-password" name="password" class="input" type="password" autocomplete="current-password" minlength="4" maxlength="64" required placeholder="至少 4 位" />
+              <label class="field__label" for="auth-password">密码</label>
+              <input id="auth-password" name="password" class="input" type="password" autocomplete="new-password" minlength="4" maxlength="64" required placeholder="至少 4 位" />
             </div>
+            <p class="auth-trust-note">账号仅保存在本机局域网数据库，无需邮箱或手机号。</p>
             <div class="field__error" id="auth-error" role="alert"></div>
             <div class="modal__actions">
               <button type="button" class="btn btn--ghost" id="btn-cancel-auth">取消</button>
-              <button type="submit" class="btn btn--primary" id="btn-submit-auth">登录入席</button>
+              <button type="submit" class="btn btn--primary" id="btn-submit-auth">注册并进入</button>
             </div>
           </form>
         </div>
@@ -278,14 +384,14 @@ function renderShell(): void {
     <div class="modal-backdrop" id="create-modal-backdrop" hidden>
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="create-modal-title" id="create-modal">
         <div class="modal__header">
-          <h2 class="modal__title" id="create-modal-title">设席建房</h2>
+          <h2 class="modal__title" id="create-modal-title">创建房间</h2>
           <button type="button" class="btn btn--ghost btn--icon" id="btn-close-create" aria-label="关闭">
             ${ICONS.close}
           </button>
         </div>
         <form id="create-room-form" class="modal__body" novalidate>
           <div class="field">
-            <label class="field__label" for="create-game-dropdown">棋牌品类</label>
+            <label class="field__label" for="create-game-dropdown">游戏类型</label>
             <div id="create-game-mount"></div>
           </div>
           <div class="field">
@@ -307,13 +413,13 @@ function renderShell(): void {
             </div>
           </div>
           <div class="field">
-            <label class="field__label" for="create-room-name">雅室名称（可选）</label>
+            <label class="field__label" for="create-room-name">房间名称（可选）</label>
             <input id="create-room-name" name="roomName" class="input" type="text" maxlength="28" placeholder="留空自动命名" />
           </div>
           <div class="field__error" id="create-error" role="alert"></div>
           <div class="modal__actions">
             <button type="button" class="btn btn--ghost" id="btn-cancel-create">取消</button>
-            <button type="submit" class="btn btn--primary" id="btn-submit-create">落座开房</button>
+            <button type="submit" class="btn btn--primary" id="btn-submit-create">创建房间</button>
           </div>
         </form>
       </div>
@@ -366,10 +472,52 @@ function mountCreateRoomDropdowns(): void {
 function bindEvents(): void {
   document.getElementById('btn-open-create')?.addEventListener('click', () => {
     if (!state.user) {
-      openAuthModal('login');
+      state.pendingAction = {
+        kind: 'create',
+        gameType: state.filter === 'all' ? undefined : state.filter,
+      };
+      openAuthModal('register');
       return;
     }
     openCreateModal();
+  });
+
+  document.getElementById('quick-join-form')?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const input = document.getElementById('quick-join-code') as HTMLInputElement | null;
+    const raw = (input?.value || '').trim().replace(/^#/, '').toUpperCase();
+    if (!raw) {
+      showToast('请输入 4 位房间号', 'info');
+      input?.focus();
+      return;
+    }
+    if (!state.user) {
+      state.pendingAction = { kind: 'join_code', code: raw };
+      openAuthModal('register');
+      return;
+    }
+    void handleJoinByCode(raw);
+  });
+
+  const proofGrid = document.getElementById('proof-games-grid');
+  proofGrid?.addEventListener('pointerover', (ev) => {
+    const card = (ev.target as HTMLElement).closest<HTMLElement>('[data-proof-game]');
+    if (!card) return;
+    state.lobby3d?.focusCard(card.dataset.proofGame as GameType);
+  });
+  proofGrid?.addEventListener('pointerleave', () => {
+    state.lobby3d?.focusCard(state.filter === 'all' ? null : state.filter);
+  });
+  proofGrid?.addEventListener('click', (ev) => {
+    const quickBtn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-quick-create]');
+    if (!quickBtn) return;
+    const g = quickBtn.dataset.quickCreate as GameType;
+    if (!state.user) {
+      state.pendingAction = { kind: 'create', gameType: g };
+      openAuthModal('register');
+      return;
+    }
+    openCreateModal(g);
   });
 
   document.getElementById('btn-refresh-rooms')?.addEventListener('click', () => {
@@ -424,11 +572,11 @@ function bindEvents(): void {
     const submitBtn = document.getElementById('btn-submit-auth') as HTMLButtonElement | null;
 
     if (username.length < 2) {
-      if (errEl) errEl.textContent = '名号至少需要 2 个字符';
+      if (errEl) errEl.textContent = '用户名至少需要 2 个字符';
       return;
     }
     if (password.length < 4) {
-      if (errEl) errEl.textContent = '口令至少需要 4 个字符';
+      if (errEl) errEl.textContent = '密码至少需要 4 个字符';
       return;
     }
 
@@ -443,7 +591,12 @@ function bindEvents(): void {
       closeAuthModal();
       renderHeaderAuthAndControls();
       renderRooms();
-      showToast(state.authMode === 'register' ? '注册成功，已入席' : `欢迎归来，${state.user.username}`, 'success');
+      showToast(state.authMode === 'register' ? `注册成功，欢迎 ${state.user.username}` : `欢迎回来，${state.user.username}`, 'success');
+      const next = state.pendingAction;
+      state.pendingAction = null;
+      if (next) {
+        await runPendingAction(next);
+      }
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '认证失败，请重试';
       if (errEl) errEl.textContent = msg;
@@ -505,7 +658,7 @@ function setAuthMode(mode: 'login' | 'register'): void {
   });
   const submitBtn = document.getElementById('btn-submit-auth');
   if (submitBtn) {
-    submitBtn.textContent = mode === 'register' ? '注册并入席' : '登录入席';
+    submitBtn.textContent = mode === 'register' ? '注册并进入' : '登录';
   }
   const passInput = document.getElementById('auth-password') as HTMLInputElement | null;
   if (passInput) {
@@ -530,12 +683,13 @@ function closeAuthModal(): void {
   if (backdrop) backdrop.hidden = true;
 }
 
-function openCreateModal(): void {
+function openCreateModal(presetGame?: GameType): void {
   const backdrop = document.getElementById('create-modal-backdrop');
   const modal = document.getElementById('create-modal');
   if (!backdrop || !modal) return;
-  if (state.filter !== 'all') {
-    gameDropdown?.setValue(state.filter, true);
+  const targetGame = presetGame ?? (state.filter !== 'all' ? state.filter : undefined);
+  if (targetGame) {
+    gameDropdown?.setValue(targetGame, true);
   }
   backdrop.hidden = false;
   animateModalOpen(modal);
@@ -572,7 +726,7 @@ function renderHeaderAuthAndControls(): void {
       </span>
       <button type="button" class="btn btn--ghost btn--sm" id="btn-logout">
         ${ICONS.exit}
-        <span>离席</span>
+        <span>退出</span>
       </button>
     `;
     document.getElementById('btn-logout')?.addEventListener('click', async () => {
@@ -625,13 +779,15 @@ function renderRooms(): void {
   lastRenderedRoomsSignature = signature;
 
   if (countBadge) {
-    countBadge.textContent = `${filtered.length} 间雅室`;
+    const seatedCount = filtered.reduce((acc, r) => acc + r.player_count, 0);
+    countBadge.textContent =
+      seatedCount > 0 ? `${filtered.length} 个房间 · ${seatedCount} 人在座` : `${filtered.length} 个房间`;
   }
 
   if (state.loadingRooms) {
     container.innerHTML = `
       <div class="empty-panel">
-        <p class="empty-panel__title">正在展卷寻室…</p>
+        <p class="empty-panel__title">正在加载房间列表…</p>
       </div>
     `;
     return;
@@ -640,21 +796,12 @@ function renderRooms(): void {
   if (filtered.length === 0) {
     container.innerHTML = `
       <div class="empty-panel">
-        <span class="seal-stamp seal-stamp--outline">虚席以待</span>
-        <h2 class="empty-panel__title">暂无开放房间</h2>
-        <button type="button" class="btn btn--primary" id="btn-empty-create">
-          ${ICONS.plus}
-          <span>立即设席建房</span>
-        </button>
+        <div class="empty-panel__info">
+          <span class="seal-stamp seal-stamp--outline">空闲</span>
+          <p class="empty-panel__title">当前暂无房间，可直接点击上方「创建房间」或下方品类开局。</p>
+        </div>
       </div>
     `;
-    document.getElementById('btn-empty-create')?.addEventListener('click', () => {
-      if (!state.user) {
-        openAuthModal('login');
-      } else {
-        openCreateModal();
-      }
-    });
     return;
   }
 
@@ -734,9 +881,44 @@ function renderRooms(): void {
   }
 }
 
+async function runPendingAction(action: PendingAction): Promise<void> {
+  switch (action.kind) {
+    case 'create':
+      openCreateModal(action.gameType);
+      break;
+    case 'join':
+      await handleJoinRoom(action.room);
+      break;
+    case 'spectate':
+      await handleSpectateRoom(action.room);
+      break;
+    case 'join_code':
+      await handleJoinByCode(action.code);
+      break;
+  }
+}
+
+async function handleJoinByCode(code: string): Promise<void> {
+  try {
+    const res = await joinRoom(code);
+    await navigateToRoom(res.room.id, false);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 409) {
+      // Room is full or in progress -> find by code and enter as reconnect / spectator
+      const found = state.rooms.find((r) => r.code.toUpperCase() === code.toUpperCase());
+      if (found) {
+        await navigateToRoom(found.id, false);
+        return;
+      }
+    }
+    showToast(err instanceof ApiError ? err.message : '未找到该房间号', 'error');
+  }
+}
+
 async function handleJoinRoom(room: RoomSummary): Promise<void> {
   if (!state.user) {
-    openAuthModal('login');
+    state.pendingAction = { kind: 'join', room };
+    openAuthModal('register');
     return;
   }
   try {
@@ -754,7 +936,8 @@ async function handleJoinRoom(room: RoomSummary): Promise<void> {
 
 async function handleEnterOrJoinRoom(room: RoomSummary): Promise<void> {
   if (!state.user) {
-    openAuthModal('login');
+    state.pendingAction = { kind: 'join', room };
+    openAuthModal('register');
     return;
   }
   await navigateToRoom(room.id, false);
@@ -762,7 +945,8 @@ async function handleEnterOrJoinRoom(room: RoomSummary): Promise<void> {
 
 async function handleSpectateRoom(room: RoomSummary): Promise<void> {
   if (!state.user) {
-    openAuthModal('login');
+    state.pendingAction = { kind: 'spectate', room };
+    openAuthModal('register');
     return;
   }
   try {
@@ -790,12 +974,24 @@ async function refreshRooms(showFeedback = false): Promise<void> {
 async function bootstrap(): Promise<void> {
   renderShell();
 
-  // Restore auth session and load room list in parallel
-  const [meResult] = await Promise.allSettled([fetchMe(), refreshRooms(false)]);
+  // Restore auth session, room list, and live server health in parallel
+  const [meResult, , healthResult] = await Promise.allSettled([
+    fetchMe(),
+    refreshRooms(false),
+    fetchHealth(),
+  ]);
   if (meResult.status === 'fulfilled') {
     state.user = meResult.value;
     renderHeaderAuthAndControls();
     renderRooms();
+  }
+  if (healthResult.status === 'fulfilled' && healthResult.value.ok) {
+    state.dbBackend = healthResult.value.db;
+    const statusBadge = document.getElementById('server-status-badge');
+    if (statusBadge) {
+      statusBadge.textContent = `局域网在线 · ${healthResult.value.db.toUpperCase()}`;
+      statusBadge.hidden = false;
+    }
   }
 
   // Lazy-load 3D scene after first paint so initial bundle stays fast
