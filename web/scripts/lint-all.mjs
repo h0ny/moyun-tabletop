@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 
 const WEB_ROOT = resolve(import.meta.dirname, '..');
 const REPO_ROOT = resolve(WEB_ROOT, '..');
@@ -77,7 +78,41 @@ if (totalGlbBytes > 800 * 1024) {
   errors.push(`GLB bundle budget exceeded: ${(totalGlbBytes / 1024).toFixed(1)} KB > 800 KB`);
 }
 
-// 4. Verify markdown image links in README.md and docs/games/*.md resolve to real files
+// 4. 3D performance & accessibility safeguards (replaces prose design constraints)
+const lobby3dSrc = readFileSync(join(WEB_ROOT, 'src/lobby3d/index.ts'), 'utf8');
+if (!/devicePixelRatio[\s\S]{0,40}2/.test(lobby3dSrc)) {
+  errors.push('web/src/lobby3d/index.ts: missing DPR <= 2 cap');
+}
+if (!lobby3dSrc.includes('visibilitychange')) {
+  errors.push('web/src/lobby3d/index.ts: missing visibilitychange pause listener');
+}
+if (!lobby3dSrc.includes('prefersReducedMotion')) {
+  errors.push('web/src/lobby3d/index.ts: missing prefers-reduced-motion degradation');
+}
+
+// 5. First-paint gzip budget (<= 250 KB) and lazy-loaded 3D chunk check when dist/ exists
+const distIndex = join(WEB_ROOT, 'dist/index.html');
+if (existsSync(distIndex)) {
+  const html = readFileSync(distIndex, 'utf8');
+  if (/vendor-three|lobby3d/.test(html)) {
+    errors.push('web/dist/index.html: 3D chunks (vendor-three / lobby3d) must stay lazy-loaded, not preloaded in HTML');
+  }
+  const refs = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+  let firstPaintGzipBytes = gzipSync(Buffer.from(html)).length;
+  for (const ref of refs) {
+    const assetPath = join(WEB_ROOT, 'dist', ref);
+    if (existsSync(assetPath)) {
+      firstPaintGzipBytes += gzipSync(readFileSync(assetPath)).length;
+    }
+  }
+  if (firstPaintGzipBytes > 250 * 1024) {
+    errors.push(
+      `web/dist/index.html first-paint gzip budget exceeded: ${(firstPaintGzipBytes / 1024).toFixed(1)} KB > 250 KB`
+    );
+  }
+}
+
+// 6. Verify markdown image links in README.md and docs/games/*.md resolve to real files
 const mdFiles = [join(REPO_ROOT, 'README.md')];
 const docsGamesDir = join(REPO_ROOT, 'docs/games');
 if (existsSync(docsGamesDir)) {
