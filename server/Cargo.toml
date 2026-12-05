@@ -3,6 +3,11 @@ name = "game-server"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = []
+# Uses minimal Argon2 cost strictly for fast automated test runs (10x faster integration suite).
+fast-test-hash = []
+
 [dependencies]
 axum = { version = "0.8", features = ["ws", "macros"] }
 axum-extra = { version = "0.10", features = ["cookie-signed"] }

@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "lint:ui": "node scripts/check-no-native-select.mjs"
+    "lint:ui": "node scripts/lint-all.mjs",
+    "lint": "tsc --noEmit && node scripts/lint-all.mjs"
   },
   "dependencies": {
     "gsap": "^3.12.7",

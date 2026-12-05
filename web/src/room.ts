@@ -197,6 +197,7 @@ class RoomController {
 
       <!-- Settlement Modal -->
       <div class="modal-backdrop" id="settlement-backdrop" hidden>
+        <div id="victory-3d-root" aria-hidden="true"></div>
         <div class="modal settlement-modal" role="dialog" aria-modal="true" aria-labelledby="settlement-title" id="settlement-modal">
           <span class="seal-stamp" id="settlement-seal">终局</span>
           <h2 class="settlement-title" id="settlement-title">本局已定</h2>

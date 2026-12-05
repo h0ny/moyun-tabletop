@@ -216,10 +216,22 @@ pub fn load_or_create_secret_key(data_dir: &Path) -> Result<Key, AuthError> {
     Ok(Key::from(&secret))
 }
 
+fn build_argon2() -> Argon2<'static> {
+    #[cfg(feature = "fast-test-hash")]
+    {
+        let params = argon2::Params::new(256, 1, 1, None).expect("valid fast test argon2 params");
+        Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params)
+    }
+    #[cfg(not(feature = "fast-test-hash"))]
+    {
+        Argon2::default()
+    }
+}
+
 pub async fn hash_password(password: String) -> Result<String, AuthError> {
     tokio::task::spawn_blocking(move || {
         let salt = SaltString::generate(&mut ArgonOsRng);
-        Argon2::default()
+        build_argon2()
             .hash_password(password.as_bytes(), &salt)
             .map(|hash| hash.to_string())
             .map_err(|err| AuthError::PasswordHash(err.to_string()))
@@ -232,7 +244,7 @@ pub async fn verify_password(password: String, password_hash: String) -> Result<
     tokio::task::spawn_blocking(move || {
         let parsed = PasswordHash::new(&password_hash)
             .map_err(|err| AuthError::PasswordHash(err.to_string()))?;
-        Ok(Argon2::default()
+        Ok(build_argon2()
             .verify_password(password.as_bytes(), &parsed)
             .is_ok())
     })

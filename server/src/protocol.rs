@@ -44,6 +44,10 @@ pub struct ClockSnapshot {
     pub paused: bool,
 }
 
+fn default_allow_spectators() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoomSummary {
     pub id: String,
@@ -57,6 +61,8 @@ pub struct RoomSummary {
     pub max_players: usize,
     pub spectator_count: usize,
     pub max_spectators: usize,
+    pub allow_spectators: bool,
+    pub progress: Option<String>,
     pub timer: TimerConfig,
 }
 
@@ -68,6 +74,7 @@ pub struct RoomSnapshot {
     pub game_type: GameType,
     pub status: RoomStatus,
     pub host_user_id: String,
+    pub allow_spectators: bool,
     pub viewer: Viewer,
     pub seats: Vec<SeatInfo>,
     pub spectators: Vec<SpectatorInfo>,
@@ -124,6 +131,8 @@ pub struct CreateRoomRequest {
     pub name: Option<String>,
     pub game_type: GameType,
     pub timer: Option<TimerConfig>,
+    #[serde(default = "default_allow_spectators")]
+    pub allow_spectators: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

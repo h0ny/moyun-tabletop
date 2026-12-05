@@ -1,9 +1,15 @@
-/* === Victory 3D Backdrop === */
+/* === Victory 3D Backdrop (strictly BEHIND .settlement-modal, never blocking buttons) === */
 #victory-3d-root {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 65;
+  z-index: 1;
   pointer-events: none;
+  opacity: 0.72;
+}
+
+.settlement-modal {
+  position: relative;
+  z-index: 2;
 }
 
 #room-app {

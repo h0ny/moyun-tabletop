@@ -416,6 +416,10 @@ function renderShell(): void {
             <label class="field__label" for="create-room-name">房间名称（可选）</label>
             <input id="create-room-name" name="roomName" class="input" type="text" maxlength="28" placeholder="留空自动命名" />
           </div>
+          <label class="switch-row" for="create-allow-spectators">
+            <span class="switch-row__label">允许好友观战（实时进度，自动隐藏暗子与手牌）</span>
+            <input id="create-allow-spectators" name="allowSpectators" class="switch-row__input" type="checkbox" checked />
+          </label>
           <div class="field__error" id="create-error" role="alert"></div>
           <div class="modal__actions">
             <button type="button" class="btn btn--ghost" id="btn-cancel-create">取消</button>
@@ -628,10 +632,13 @@ function bindEvents(): void {
 
     try {
       const timer = buildTimerConfig(preset, gameType, form);
+      const allowSpectators =
+        (form.elements.namedItem('allowSpectators') as HTMLInputElement | null)?.checked ?? true;
       const room = await createRoom({
         game_type: gameType,
         name: roomName || null,
         timer,
+        allow_spectators: allowSpectators,
       });
       closeCreateModal();
       await navigateToRoom(room.id, false);
@@ -834,14 +841,15 @@ function renderRooms(): void {
 
       <div class="room-card__meta">
         <span class="room-card__meta-item">${ICONS.users} ${room.player_count}/${room.max_players} 席</span>
-        <span class="room-card__meta-item">${ICONS.eye} ${room.spectator_count} 观战</span>
+        <span class="room-card__meta-item">${ICONS.eye} ${room.allow_spectators ? `${room.spectator_count} 观战` : '禁观战'}</span>
         <span class="room-card__meta-item">${ICONS.clock} ${formatTimerBadge(room.timer)}</span>
+        ${room.progress ? `<span class="room-card__progress">${escapeHtml(room.progress)}</span>` : ''}
       </div>
 
       <div class="room-card__footer">
         <span class="room-card__host">房主 · ${escapeHtml(room.host_username)}</span>
         <div class="room-card__actions">
-          <button type="button" class="btn btn--ghost btn--sm" data-action="spectate">观战</button>
+          ${room.allow_spectators ? `<button type="button" class="btn btn--ghost btn--sm" data-action="spectate">观战</button>` : ''}
           ${
             canJoin || isHost
               ? `<button type="button" class="btn btn--primary btn--sm" data-action="join">${

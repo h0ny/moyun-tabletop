@@ -269,4 +269,68 @@ impl GameEngine {
             Self::Junqi(g) => g.outcome(),
         }
     }
+
+    /// Public, hidden-info-safe live progress summary for lobby room cards and spectator headers.
+    pub fn progress_label(&self) -> String {
+        let view = self.view_json(Viewer::Spectator);
+        match self {
+            Self::Gomoku(_) => {
+                let moves = view["move_count"].as_u64().unwrap_or(0);
+                format!("第 {moves} 手")
+            }
+            Self::Xiangqi(_) => {
+                let moves = view["move_count"].as_u64().unwrap_or(0);
+                let in_check = !view["in_check"].is_null();
+                if in_check {
+                    format!("第 {moves} 回合 · 将军")
+                } else {
+                    format!("第 {moves} 回合")
+                }
+            }
+            Self::Doudizhu3(_) | Self::Doudizhu4(_) => {
+                let stage = view["stage"].as_str().unwrap_or("playing");
+                match stage {
+                    "bidding" => "叫分阶段".to_string(),
+                    "doubling" | "redoubling" => "加倍阶段".to_string(),
+                    "finished" => "本局已结束".to_string(),
+                    _ => {
+                        let counts: Vec<String> = view["hand_counts"]
+                            .as_array()
+                            .map(|arr| {
+                                arr.iter()
+                                    .map(|v| v.as_u64().unwrap_or(0).to_string())
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        if counts.is_empty() {
+                            "出牌中".to_string()
+                        } else {
+                            format!("出牌中 · 剩 {} 张", counts.join("/"))
+                        }
+                    }
+                }
+            }
+            Self::Junqi(_) => {
+                let stage = view["stage"].as_str().unwrap_or("setup");
+                match stage {
+                    "setup" => {
+                        let ready = view["setup_ready"]
+                            .as_array()
+                            .map(|a| a.iter().filter(|v| v.as_bool() == Some(true)).count())
+                            .unwrap_or(0);
+                        format!("布阵中 ({ready}/4)")
+                    }
+                    "finished" => "本局已结束".to_string(),
+                    _ => {
+                        let plies = view["total_plies"].as_u64().unwrap_or(0);
+                        let alive = view["eliminated"]
+                            .as_array()
+                            .map(|a| a.iter().filter(|v| v.as_bool() == Some(false)).count())
+                            .unwrap_or(4);
+                        format!("第 {plies} 步 · 存活 {alive}/4")
+                    }
+                }
+            }
+        }
+    }
 }

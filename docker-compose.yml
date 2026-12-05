@@ -1,0 +1,64 @@
+services:
+  # Default zero-config LAN server using embedded SQLite persisted in ./data
+  game-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: moyun-game-saas:latest
+    container_name: moyun-game-server
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3000"
+      DATA_DIR: "/app/data"
+      WEB_DIST_DIR: "/app/web/dist"
+      DATABASE_URL: "${DATABASE_URL:-sqlite:///app/data/game.db?mode=rwc}"
+    volumes:
+      - ./data:/app/data
+
+  # Optional PostgreSQL backend: run with `docker compose --profile postgres up -d`
+  postgres:
+    image: postgres:16-alpine
+    container_name: moyun-postgres
+    profiles: ["postgres"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-game_saas}"
+      POSTGRES_USER: "${POSTGRES_USER:-moyun}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-moyun_local_pass}"
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-moyun} -d ${POSTGRES_DB:-game_saas}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  game-server-pg:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: moyun-game-saas:latest
+    container_name: moyun-game-server-pg
+    profiles: ["postgres"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3000"
+      DATA_DIR: "/app/data"
+      WEB_DIST_DIR: "/app/web/dist"
+      DATABASE_URL: "postgres://${POSTGRES_USER:-moyun}:${POSTGRES_PASSWORD:-moyun_local_pass}@postgres:5432/${POSTGRES_DB:-game_saas}"
+    volumes:
+      - ./data:/app/data
+
+volumes:
+  pg_data:

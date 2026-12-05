@@ -1,5 +1,6 @@
 # Rust
 /server/target/
+/server/target-clippy/
 **/target/
 
 # Data & runtime secrets

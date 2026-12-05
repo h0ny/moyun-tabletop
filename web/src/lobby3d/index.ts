@@ -114,8 +114,9 @@ export async function mountLobby3D(container: HTMLElement): Promise<Lobby3DContr
 
   const { width: initW, height: initH } = getContainerSize(container);
   const camera = new THREE.PerspectiveCamera(40, initW / initH, 0.1, 40);
-  const baseCamPos = new THREE.Vector3(0.16, 2.72, 5.25);
-  const baseLookAt = new THREE.Vector3(0.0, 0.08, 0.02);
+  // Look slightly above the scroll so the scroll rests gracefully in the open middle-lower viewport
+  const baseCamPos = new THREE.Vector3(0.14, 2.78, 5.45);
+  const baseLookAt = new THREE.Vector3(0.0, 0.48, -0.08);
   camera.position.copy(baseCamPos);
   camera.lookAt(baseLookAt);
 

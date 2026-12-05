@@ -1,98 +1,148 @@
-# 墨韵棋社 · 局域网棋牌平台
+<div align="center">
+  <img src="web/public/brand/moyun-logo-horizontal.svg" alt="墨韵棋社 Logo" width="240" />
+  <p><strong>局域网私密水墨棋牌平台</strong> · 单二进制 Rust 服务端 + Blender 3D 大厅 + 2.5D 水墨牌桌</p>
+</div>
 
-单二进制 Rust 后端 + 静态多页面 TypeScript/Vite 前端，面向局域网好友私密对弈：注册登录、创建/加入房间、实时观战、断线 60 秒自动暂停与重连回座。
+无需公网、无需订阅、不依赖第三方平台。一台主机启动单个 Rust 二进制（或 Docker 容器），局域网内好友用浏览器打开即可注册入座、实时观战、断线 60 秒自动暂停与刷新回座。
 
-- **风格**：水墨宣纸（大厅 Blender 5.3 雕刻资产 + Three.js 3D 墨韵卷轴场景；牌桌 2.5D SVG + CSS + GSAP 动效）。
-- **数据存储**：默认内置 **SQLite**（零配置，`data/game.db`），通过统一 `Storage` 抽象与双套迁移脚本，设置 `DATABASE_URL=postgres://...` 即可**无缝切换至 PostgreSQL**（无需改代码或重编译）。
-- **权威规则**：五套棋牌引擎全部运行于服务端 Rust，前端仅发送意图与渲染服务端快照；暗子与手牌由 `Game::view(Viewer)` 严格过滤，观战者与对手绝不收到隐藏信息。
+![墨韵棋社 3D 水墨大厅与实时房间进度](docs/screenshots/lobby-3d.png)
 
-## 支持游戏与权威规则版本
+## 核心特性
 
-| 游戏 | 人数 | 权威依据 | 计时默认 | 掉线超时（60s） |
-|---|---|---|---|---|
-| **五子棋** (`gomoku`) | 2 人 | 中国五子棋竞赛规则（2025 版）自由规则（15×15，无禁手，五连/长连胜） | 不限时（可选包干/每步） | 掉线方判负 |
-| **中国象棋** (`xiangqi`) | 2 人 | 世界象棋规则（WXF 2018）完整棋例（将/杀/捉/真假根/第 4 次循环判和/100 着自然限着/困毙判负） | 不限时（可选包干/每步） | 掉线方判负 |
-| **三人斗地主** (`doudizhu3`) | 3 人 | 国家体育总局《竞技二打一扑克竞赛规则》（2016）：54 张、叫分、加倍/再加倍、春天/反春、官方零和计分 | 不限时（可选每步） | 本局作废回等待 |
-| **四人斗地主** (`doudizhu4`) | 4 人 | 腾讯 QQ 游戏《四人斗地主(两副牌)》（rule90 + rule210）：108 张、8 张亮底、天王炸弹、4–8 张炸弹、禁三带一/四带二 | 不限时（可选每步） | 本局作废回等待 |
-| **四国军棋** (`junqi`) | 4 人 (2v2) | 腾讯 QQ 游戏《四国军棋》暗棋（129 点精确铁路网与弧线、布阵、行营安全区、工兵拐弯、司令阵亡亮军旗） | 布阵 120s，每步 30s（5 次超时出局） | 掉线方出局，队友继续 |
+- **五套服务端权威规则引擎**：规则全部在 Rust 服务端校验与推进，前端仅发操作意图与渲染快照，杜绝两端规则不一致。
+- **严格的多视角隐藏信息隔离**：支持建房开启/关闭观战；观战者实时接收走子、战况、手牌剩余张数与倒计时，暗子与未公开手牌由服务端 `Game::view(Viewer)` 物理裁剪，绝不下发给对手或观战者。
+- **SQLite 开箱即用，PostgreSQL 无缝切换**：默认内置零配置 SQLite（WAL 模式，`data/game.db`）；只需设置 `DATABASE_URL=postgres://...` 即自动切换 PostgreSQL 与对应迁移脚本，无需改代码或重编译。
+- **Blender 3D 大厅 + 2.5D 水墨牌桌**：Blender 5.3 程序化建模导出轻量化 GLB（合计 449 KB），Three.js 渲染悬浮宣纸画卷与墨韵粒子；牌桌采用高可读性 SVG + CSS 2.5D + GSAP 动效，兼顾桌面与移动端帧率。
+- **断线保护与统一计时**：对局中掉线自动暂停 60 秒并保留座位，刷新页面凭 `httpOnly` 签名 Cookie 直接归位；所有游戏均支持房主自定义步时、包干或加秒。
 
-## 快速构建与运行
+## 支持游戏与详细规则文档
 
-前置环境：Rust（`cargo`）、Node.js ≥ 20（`npm`）。
+点击各游戏名称查看完整规则、权威标准说明与实景对局截图：
+
+| 游戏 | 人数 | 权威规则基准 | 详细文档与截图 |
+|---|---|---|---|
+| **五子棋** | 2 人 | 《中国五子棋竞赛规则（2025 版）》自由规则 | [docs/games/gomoku.md](docs/games/gomoku.md) |
+| **中国象棋** | 2 人 | 《世界象棋规则（WXF 2018）》完整棋例 | [docs/games/xiangqi.md](docs/games/xiangqi.md) |
+| **三人 / 四人斗地主** | 3 人 / 4 人 | 2016 竞技二打一国标 / 腾讯 QQ 两副牌 `rule90` | [docs/games/doudizhu.md](docs/games/doudizhu.md) |
+| **四国军棋** | 4 人 (2v2) | 腾讯 QQ《四国军棋》129 点暗棋 | [docs/games/junqi.md](docs/games/junqi.md) |
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/game-gomoku.png" alt="五子棋 2.5D 对局" /><br/><sub>五子棋 · 15×15 水墨落子</sub></td>
+    <td><img src="docs/screenshots/game-xiangqi.png" alt="中国象棋 2.5D 对局" /><br/><sub>中国象棋 · WXF 2018 合法落点</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/game-doudizhu.png" alt="斗地主 2.5D 对局" /><br/><sub>斗地主 · 扇形手牌与底牌亮明</sub></td>
+    <td><img src="docs/screenshots/game-junqi-player.png" alt="四国军棋玩家视角" /><br/><sub>四国军棋 · 玩家暗棋隔离视角</sub></td>
+  </tr>
+</table>
+
+> [!TIP]
+> 四国军棋同局**玩家视角 vs 观战视角**暗子隔离实景对比见 [docs/games/junqi.md](docs/games/junqi.md)。
+
+## 一键启动（本机环境）
+
+前置要求：Rust（`cargo`）、Node.js ≥ 20（`npm`）。
 
 ```bash
-# 1. 构建前端静态资源 -> web/dist
-cd web
-npm ci
-npm run build
-npm run lint:ui
-
-# 2. 构建并运行 Rust 服务端
-cd ../server
-cargo build --release
-cd ..
-./server/target/release/game-server
+git clone <repo-url> && cd game-saas
+./scripts/start.sh
 ```
 
-启动后终端会打印本机与局域网访问地址，例如：
+脚本会自动检查并构建 `web/dist` 与 Rust Release 二进制，随后启动服务并打印本机与局域网访问地址：
 
 ```text
   本机访问:   http://127.0.0.1:3000
-  局域网访问: http://192.168.1.42:3000
+  局域网访问: http://192.168.x.x:3000
   数据库后端: sqlite
 ```
 
-同一局域网下的朋友直接用浏览器打开局域网地址即可游玩。
+常用参数：
 
-### 防火墙提示
+```bash
+# 强制重新编译前端与后端后再启动
+./scripts/start.sh --rebuild
 
-- **macOS**：首次运行如弹出入站连接提示，点击「允许」。
-- **Windows**：在 Windows Defender 防火墙中放行 TCP `3000` 端口。
+# 指定端口或无缝切换至 PostgreSQL
+./scripts/start.sh --port 8080 --postgres "postgres://moyun:pass@127.0.0.1:5432/game_saas"
+```
 
-## 环境变量与数据库切换（SQLite ⇄ PostgreSQL）
+> [!NOTE]
+> 局域网联机时，macOS 首次启动请允许入站连接，Windows 请在防火墙放行 TCP `3000` 端口。如开启了代理虚拟网卡（如 `198.18.x.x`），局域网好友请直接连接本机 Wi-Fi IP + `:3000`。
+
+## Docker 一键运行
+
+### 方式一：默认 SQLite 模式（零配置）
+
+数据持久化在宿主机 `./data`（含 `game.db` 与 Cookie 签名密钥 `secret.key`）：
+
+```bash
+docker compose up -d --build
+```
+
+### 方式二：无缝启用 PostgreSQL 16
+
+```bash
+docker compose --profile postgres up -d --build
+```
+
+停止并清理容器：
+
+```bash
+docker compose --profile postgres down
+```
+
+## 环境变量说明
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `HOST` | `0.0.0.0` | 监听地址 |
-| `PORT` | `3000` | 监听端口 |
-| `DATA_DIR` | `data` | 存放默认 SQLite 文件与 Cookie 签名密钥 `secret.key` |
-| `DATABASE_URL` | `sqlite://data/game.db?mode=rwc` | 数据库连接串；改为 `postgres://user:pass@host:5432/dbname` 自动启用 PostgreSQL 与对应迁移 |
-| `WEB_DIST_DIR` | `web/dist` | 静态前端目录 |
+| `HOST` | `0.0.0.0` | 服务端监听地址 |
+| `PORT` | `3000` | 服务端监听端口 |
+| `DATA_DIR` | `data` | 存放 SQLite 数据库与 `secret.key` |
+| `DATABASE_URL` | `sqlite://data/game.db?mode=rwc` | 改为 `postgres://...` 即自动切换 PostgreSQL 与对应迁移 |
+| `WEB_DIST_DIR` | `web/dist` | 静态前端构建目录 |
 
-### 备份与迁移
+## 测试与静态检查（并行加速）
 
-- SQLite 模式下备份 `data/game.db` 与 `data/secret.key` 即可保留全部账号与会话签名密钥。
-- 切换 PostgreSQL 时只需预先创建目标库并配置 `DATABASE_URL=postgres://...`，服务启动时会自动执行 `server/migrations/postgres/0001_init.sql`。
+项目固化了全栈并行检查脚本 [`scripts/check.sh`](scripts/check.sh)（也可直接 `make check`），同时并行运行 3 条独立检查通道：
+
+```bash
+./scripts/check.sh
+```
+
+- **Rust 全量测试（`--features fast-test-hash`）**：81 项棋牌引擎单测 + 7 项后端/鉴权/计时集成测试 + 4 项五游戏多视角观战与暗子零泄漏集成测试（测试专用轻量化 Argon2 参数，生产构建始终保持完整 Argon2id，使全套多账号集成测试耗时从数秒降至约 0.1s 级）。
+- **Rust 严格 Clippy**：独立 `target-clippy` 缓存避免与测试争抢构建锁，开启 `--all-targets -- -D warnings`。
+- **前端校验与打包**：TypeScript 严格类型检查、`web/scripts/lint-all.mjs`（禁裸原生 `<select>`、强制 `color-scheme: light`、禁 `core/games` 中显式 `any` 与残留 `console.log`、GLB 体积预算 ≤ 800 KB、文档图片链接完整性校验）与 Vite 生产构建。
 
 ## 重新生成 Blender 3D 资产（可选）
 
-3D 模型已预构建并提交在 `web/public/models/`（`ink_scroll_board.glb` + `scholar_pieces.glb`，总计 < 450 KB）。如需使用 Blender 5.3 重新雕刻导出：
+3D 模型已预构建并保存在 `web/public/models/`。如需使用 Blender 5.3 重新雕刻导出：
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender --background --python blender/build_assets.py
 ```
 
-## 测试与验证
-
-```bash
-# Rust 全量单元测试 + 后端/WS 集成测试
-cd server && cargo test && cargo clippy --all-targets
-
-# 前端类型检查、打包与 UI 护栏校验（禁止裸原生 <select>）
-cd web && npm run build && npm run lint:ui
-```
-
-## 项目结构
+## 目录结构
 
 ```text
 game-saas/
-├── docs/                       # 设计文档与前后端协议契约
-├── blender/                    # Blender 5.3 程序化 3D 建模与材质脚本
-├── server/                     # Rust + Axum + SQLx (SQLite/PostgreSQL) 服务端
+├── Dockerfile                  # 三阶段生产镜像（Node + Rust + Debian slim）
+├── docker-compose.yml          # SQLite 默认编排 + PostgreSQL 16 profile
+├── Makefile                    # start / check / test / lint / docker-* 快捷入口
+├── scripts/
+│   ├── start.sh                # 一键构建并启动
+│   └── check.sh                # 三通道并行测试 + Lint + 构建门禁
+├── blender/                    # Blender 5.3 程序化 3D 资产脚本
+├── docs/
+│   ├── games/                  # 四类棋牌详细规则与多视角说明
+│   ├── screenshots/            # 平台实景高清截图
+│   └── GAME_PROTOCOL_CONTRACT.md
+├── server/                     # Rust + Axum + SQLx (SQLite / PostgreSQL)
 │   ├── migrations/{sqlite,postgres}/
-│   ├── src/{db,auth,room,games}/
-│   └── tests/
-└── web/                        # 静态多页面 HTML + TypeScript + Vite 前端
-    ├── public/models/          # Blender 导出的轻量化 GLB 3D 资产
-    └── src/{core,styles,ui,lobby3d,games}/
+│   ├── src/{auth,db,games,room}/
+│   └── tests/{integration_backend,spectator_perspectives}.rs
+└── web/                        # 多页面 HTML + TypeScript + Vite + Three.js + GSAP
+    ├── public/{brand,models}/
+    ├── scripts/lint-all.mjs
+    └── src/{core,games,lobby3d,styles,ui}/
 ```

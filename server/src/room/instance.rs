@@ -34,6 +34,7 @@ pub struct Room {
     pub status: RoomStatus,
     pub host_user_id: String,
     pub host_username: String,
+    pub allow_spectators: bool,
     pub seats: Vec<SeatInfo>,
     pub spectators: Vec<SpectatorInfo>,
     pub clock: RoomClock,
@@ -59,6 +60,7 @@ pub struct RoomConfig {
     pub name: String,
     pub game_type: GameType,
     pub timer: TimerConfig,
+    pub allow_spectators: bool,
     pub pause_grace: Duration,
     pub empty_ttl: Duration,
 }
@@ -95,6 +97,7 @@ impl Room {
             status: RoomStatus::Waiting,
             host_user_id: host.id,
             host_username: host.username,
+            allow_spectators: cfg.allow_spectators,
             seats,
             spectators: Vec::new(),
             clock: RoomClock::new(cfg.timer, max_players),
@@ -128,6 +131,8 @@ impl Room {
             max_players: self.seats.len(),
             spectator_count: self.spectators.len(),
             max_spectators: MAX_SPECTATORS,
+            allow_spectators: self.allow_spectators,
+            progress: self.game.as_ref().map(GameEngine::progress_label),
             timer: self.clock.snapshot().config,
         }
     }
@@ -203,6 +208,10 @@ impl Room {
             return Ok(());
         }
 
+        if !self.allow_spectators {
+            return Err(("spectators_disabled", "该房间已关闭观战"));
+        }
+
         if self.spectators.len() >= MAX_SPECTATORS {
             return Err(("spectators_full", "观战人数已达上限"));
         }
@@ -237,6 +246,9 @@ impl Room {
             Viewer::Player { seat }
         } else {
             let _ = prefer_spectate;
+            if !self.allow_spectators {
+                return Err(("spectators_disabled", "该房间已关闭观战"));
+            }
             if !self.is_spectator(&user.id) {
                 if self.spectators.len() >= MAX_SPECTATORS {
                     return Err(("spectators_full", "观战人数已达上限"));
@@ -855,6 +867,7 @@ impl Room {
             game_type: self.game_type,
             status: self.status,
             host_user_id: self.host_user_id.clone(),
+            allow_spectators: self.allow_spectators,
             viewer,
             seats: self.seats.clone(),
             spectators: self.spectators.clone(),

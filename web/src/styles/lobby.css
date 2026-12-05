@@ -1,4 +1,4 @@
-/* === 3D Lobby Canvas Layer === */
+/* === Full-Viewport 3D Lobby Background === */
 #lobby-3d-root {
   position: fixed;
   inset: 0;
@@ -10,6 +10,39 @@
 
 #lobby-3d-root.is-hidden {
   opacity: 0;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 10px 14px;
+  background: var(--paper-wash);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.switch-row__label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink-900);
+}
+
+.switch-row__input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--seal-red);
+  cursor: pointer;
+}
+
+.room-card__progress {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--seal-red);
+  background: var(--seal-red-soft);
+  padding: 2px 8px;
+  border-radius: 4px;
 }
 
 #app {
@@ -153,9 +186,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-6);
-  padding: var(--space-5) var(--space-6);
-  background: linear-gradient(135deg, rgba(255, 253, 248, 0.88), rgba(244, 239, 230, 0.72));
-  backdrop-filter: blur(8px);
+  padding: var(--space-4) var(--space-6);
+  background: linear-gradient(135deg, rgba(255, 253, 248, 0.76), rgba(244, 239, 230, 0.58));
+  backdrop-filter: blur(5px);
   border: 1px solid var(--paper-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-paper);
@@ -294,19 +327,21 @@
   justify-content: space-between;
   gap: var(--space-4);
   padding: var(--space-5);
-  background: var(--paper-glass-strong);
-  backdrop-filter: blur(10px);
+  background: rgba(255, 253, 248, 0.74);
+  backdrop-filter: blur(5px);
   border: 1px solid var(--paper-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-paper);
   transition:
     transform var(--dur-fast) var(--ease-ink),
     border-color var(--dur-fast) var(--ease-ink),
+    background-color var(--dur-fast) var(--ease-ink),
     box-shadow var(--dur-fast) var(--ease-ink);
 }
 
 .room-card:hover {
   transform: translateY(-2px);
+  background: rgba(255, 253, 248, 0.9);
   border-color: var(--paper-border-strong);
   box-shadow: var(--shadow-card);
 }
@@ -422,7 +457,7 @@
 /* === Product-Proof Catalog & Mechanism Footer === */
 .proof-section {
   margin-top: auto;
-  padding-top: var(--space-6);
+  padding-top: clamp(96px, 16vh, 180px);
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -440,15 +475,16 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-4);
-  background: var(--paper-glass-strong);
-  backdrop-filter: blur(10px);
+  background: rgba(255, 253, 248, 0.72);
+  backdrop-filter: blur(5px);
   border: 1px solid var(--paper-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-paper);
-  transition: border-color var(--dur-fast) var(--ease-ink), transform var(--dur-fast) var(--ease-ink);
+  transition: border-color var(--dur-fast) var(--ease-ink), background-color var(--dur-fast) var(--ease-ink), transform var(--dur-fast) var(--ease-ink);
 }
 
 .proof-game-card:hover {
+  background: rgba(255, 253, 248, 0.9);
   border-color: var(--paper-border-strong);
   transform: translateY(-2px);
 }

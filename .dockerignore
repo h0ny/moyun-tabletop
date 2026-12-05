@@ -1,0 +1,7 @@
+.git
+server/target
+web/node_modules
+web/dist
+data
+blender/renders
+.DS_Store

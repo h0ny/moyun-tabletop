@@ -87,6 +87,7 @@ impl RoomManager {
                 name,
                 game_type: req.game_type,
                 timer,
+                allow_spectators: req.allow_spectators,
                 pause_grace: self.pause_grace,
                 empty_ttl: self.empty_ttl,
             },
