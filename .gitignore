@@ -1,0 +1,23 @@
+# Rust
+/server/target/
+**/target/
+
+# Data & runtime secrets
+/data/
+*.db
+*.db-shm
+*.db-wal
+secret.key
+
+# Node / Vite
+/web/node_modules/
+/web/dist/
+
+# Blender temp renders
+/blender/renders/
+*.blend1
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

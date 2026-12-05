@@ -1,0 +1,258 @@
+pub mod doudizhu3;
+pub mod doudizhu4;
+pub mod gomoku;
+pub mod junqi;
+pub mod xiangqi;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use thiserror::Error;
+
+pub type Seat = usize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameType {
+    Gomoku,
+    Xiangqi,
+    Doudizhu3,
+    Doudizhu4,
+    Junqi,
+}
+
+impl GameType {
+    pub fn player_count(self) -> usize {
+        match self {
+            Self::Gomoku | Self::Xiangqi => 2,
+            Self::Doudizhu3 => 3,
+            Self::Doudizhu4 | Self::Junqi => 4,
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Gomoku => "五子棋",
+            Self::Xiangqi => "中国象棋",
+            Self::Doudizhu3 => "斗地主（三人）",
+            Self::Doudizhu4 => "斗地主（四人两副牌）",
+            Self::Junqi => "四国军棋",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Gomoku => "gomoku",
+            Self::Xiangqi => "xiangqi",
+            Self::Doudizhu3 => "doudizhu3",
+            Self::Doudizhu4 => "doudizhu4",
+            Self::Junqi => "junqi",
+        }
+    }
+
+    pub fn default_timer(self) -> TimerConfig {
+        match self {
+            Self::Junqi => TimerConfig {
+                per_move_secs: Some(30),
+                total_secs: None,
+                increment_secs: None,
+                setup_secs: Some(120),
+            },
+            _ => TimerConfig {
+                per_move_secs: None,
+                total_secs: None,
+                increment_secs: None,
+                setup_secs: None,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TimerConfig {
+    pub per_move_secs: Option<u32>,
+    pub total_secs: Option<u32>,
+    pub increment_secs: Option<u32>,
+    pub setup_secs: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Viewer {
+    Player { seat: Seat },
+    Spectator,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    Setup,
+    Playing,
+    Finished,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameEvent {
+    pub kind: String,
+    pub payload: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameOutcome {
+    pub winners: Vec<Seat>,
+    pub is_draw: bool,
+    pub voided: bool,
+    pub reason: String,
+    pub scores: Option<Vec<i32>>,
+}
+
+#[derive(Debug, Error, Clone, Serialize, Deserialize)]
+pub enum GameError {
+    #[error("not your turn")]
+    NotYourTurn,
+    #[error("invalid phase: {0}")]
+    InvalidPhase(String),
+    #[error("invalid seat: {0}")]
+    InvalidSeat(Seat),
+    #[error("illegal move: {0}")]
+    IllegalMove(String),
+    #[error("invalid action payload: {0}")]
+    InvalidPayload(String),
+    #[error("game already finished")]
+    AlreadyFinished,
+}
+
+pub trait Game: Send + Sync {
+    type Action: serde::de::DeserializeOwned + Send;
+    type View: Serialize;
+
+    fn apply(&mut self, seat: Seat, action: Self::Action) -> Result<Vec<GameEvent>, GameError>;
+    fn on_timeout(&mut self, seat: Seat) -> Result<Vec<GameEvent>, GameError>;
+    fn on_disconnect_timeout(&mut self, seat: Seat) -> Result<Vec<GameEvent>, GameError>;
+    fn view(&self, viewer: Viewer) -> Self::View;
+    fn phase(&self) -> Phase;
+    fn current_turn(&self) -> Option<Seat>;
+    fn active_timer_seats(&self) -> Vec<Seat> {
+        self.current_turn().into_iter().collect()
+    }
+    fn outcome(&self) -> Option<GameOutcome>;
+}
+
+pub enum GameEngine {
+    Gomoku(gomoku::GomokuGame),
+    Xiangqi(xiangqi::XiangqiGame),
+    Doudizhu3(doudizhu3::Doudizhu3Game),
+    Doudizhu4(doudizhu4::Doudizhu4Game),
+    Junqi(junqi::JunqiGame),
+}
+
+impl GameEngine {
+    pub fn new(game_type: GameType) -> Self {
+        match game_type {
+            GameType::Gomoku => Self::Gomoku(gomoku::GomokuGame::new()),
+            GameType::Xiangqi => Self::Xiangqi(xiangqi::XiangqiGame::new()),
+            GameType::Doudizhu3 => Self::Doudizhu3(doudizhu3::Doudizhu3Game::new()),
+            GameType::Doudizhu4 => Self::Doudizhu4(doudizhu4::Doudizhu4Game::new()),
+            GameType::Junqi => Self::Junqi(junqi::JunqiGame::new()),
+        }
+    }
+
+    pub fn apply_json(&mut self, seat: Seat, payload: Value) -> Result<Vec<GameEvent>, GameError> {
+        match self {
+            Self::Gomoku(g) => {
+                let action = serde_json::from_value(payload)
+                    .map_err(|e| GameError::InvalidPayload(e.to_string()))?;
+                g.apply(seat, action)
+            }
+            Self::Xiangqi(g) => {
+                let action = serde_json::from_value(payload)
+                    .map_err(|e| GameError::InvalidPayload(e.to_string()))?;
+                g.apply(seat, action)
+            }
+            Self::Doudizhu3(g) => {
+                let action = serde_json::from_value(payload)
+                    .map_err(|e| GameError::InvalidPayload(e.to_string()))?;
+                g.apply(seat, action)
+            }
+            Self::Doudizhu4(g) => {
+                let action = serde_json::from_value(payload)
+                    .map_err(|e| GameError::InvalidPayload(e.to_string()))?;
+                g.apply(seat, action)
+            }
+            Self::Junqi(g) => {
+                let action = serde_json::from_value(payload)
+                    .map_err(|e| GameError::InvalidPayload(e.to_string()))?;
+                g.apply(seat, action)
+            }
+        }
+    }
+
+    pub fn on_timeout(&mut self, seat: Seat) -> Result<Vec<GameEvent>, GameError> {
+        match self {
+            Self::Gomoku(g) => g.on_timeout(seat),
+            Self::Xiangqi(g) => g.on_timeout(seat),
+            Self::Doudizhu3(g) => g.on_timeout(seat),
+            Self::Doudizhu4(g) => g.on_timeout(seat),
+            Self::Junqi(g) => g.on_timeout(seat),
+        }
+    }
+
+    pub fn on_disconnect_timeout(&mut self, seat: Seat) -> Result<Vec<GameEvent>, GameError> {
+        match self {
+            Self::Gomoku(g) => g.on_disconnect_timeout(seat),
+            Self::Xiangqi(g) => g.on_disconnect_timeout(seat),
+            Self::Doudizhu3(g) => g.on_disconnect_timeout(seat),
+            Self::Doudizhu4(g) => g.on_disconnect_timeout(seat),
+            Self::Junqi(g) => g.on_disconnect_timeout(seat),
+        }
+    }
+
+    pub fn view_json(&self, viewer: Viewer) -> Value {
+        match self {
+            Self::Gomoku(g) => serde_json::to_value(g.view(viewer)).expect("serialize gomoku view"),
+            Self::Xiangqi(g) => serde_json::to_value(g.view(viewer)).expect("serialize xiangqi view"),
+            Self::Doudizhu3(g) => serde_json::to_value(g.view(viewer)).expect("serialize doudizhu3 view"),
+            Self::Doudizhu4(g) => serde_json::to_value(g.view(viewer)).expect("serialize doudizhu4 view"),
+            Self::Junqi(g) => serde_json::to_value(g.view(viewer)).expect("serialize junqi view"),
+        }
+    }
+
+    pub fn phase(&self) -> Phase {
+        match self {
+            Self::Gomoku(g) => g.phase(),
+            Self::Xiangqi(g) => g.phase(),
+            Self::Doudizhu3(g) => g.phase(),
+            Self::Doudizhu4(g) => g.phase(),
+            Self::Junqi(g) => g.phase(),
+        }
+    }
+
+    pub fn current_turn(&self) -> Option<Seat> {
+        match self {
+            Self::Gomoku(g) => g.current_turn(),
+            Self::Xiangqi(g) => g.current_turn(),
+            Self::Doudizhu3(g) => g.current_turn(),
+            Self::Doudizhu4(g) => g.current_turn(),
+            Self::Junqi(g) => g.current_turn(),
+        }
+    }
+
+    pub fn active_timer_seats(&self) -> Vec<Seat> {
+        match self {
+            Self::Gomoku(g) => g.active_timer_seats(),
+            Self::Xiangqi(g) => g.active_timer_seats(),
+            Self::Doudizhu3(g) => g.active_timer_seats(),
+            Self::Doudizhu4(g) => g.active_timer_seats(),
+            Self::Junqi(g) => g.active_timer_seats(),
+        }
+    }
+
+    pub fn outcome(&self) -> Option<GameOutcome> {
+        match self {
+            Self::Gomoku(g) => g.outcome(),
+            Self::Xiangqi(g) => g.outcome(),
+            Self::Doudizhu3(g) => g.outcome(),
+            Self::Doudizhu4(g) => g.outcome(),
+            Self::Junqi(g) => g.outcome(),
+        }
+    }
+}
