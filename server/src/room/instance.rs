@@ -9,8 +9,8 @@ use uuid::Uuid;
 use crate::db::MatchRecord;
 use crate::games::{GameEngine, GameEvent, GameOutcome, GameType, Phase, Seat, TimerConfig, Viewer};
 use crate::protocol::{
-    ErrorPayload, PauseInfo, RoomEventPayload, RoomSnapshot, RoomStatus, RoomSummary, SeatInfo,
-    ServerMessage, SpectatorInfo, UserPublic,
+    ErrorPayload, PauseInfo, ReplayStep, RoomEventPayload, RoomSnapshot, RoomStatus, RoomSummary,
+    SeatInfo, ServerMessage, SpectatorInfo, UserPublic,
 };
 
 use super::clock::RoomClock;
@@ -48,6 +48,10 @@ pub struct Room {
     pub empty_since: Option<Instant>,
     pub all_disconnected_since: Option<Instant>,
     pub match_roster_json: Option<String>,
+    pub match_roster_names: Vec<String>,
+    pub match_started_at: Option<Instant>,
+    pub replay_steps: Vec<ReplayStep>,
+    pub last_match_id: Option<String>,
     pub disconnect_deadlines: HashMap<Seat, Instant>,
     pub forfeited_seats: HashSet<Seat>,
     pub connections: HashMap<u64, ClientConn>,
@@ -110,6 +114,10 @@ impl Room {
             empty_since: None,
             all_disconnected_since: Some(Instant::now()),
             match_roster_json: None,
+            match_roster_names: Vec::new(),
+            match_started_at: None,
+            replay_steps: Vec::new(),
+            last_match_id: None,
             disconnect_deadlines: HashMap::new(),
             forfeited_seats: HashSet::new(),
             connections: HashMap::new(),
@@ -426,8 +434,31 @@ impl Room {
         let engine = GameEngine::new(self.game_type);
         let phase = engine.phase();
         let active_seats = engine.active_timer_seats();
+        let initial_replay_view = engine.replay_view_json();
 
         self.match_roster_json = Some(self.capture_players_json());
+        self.match_roster_names = self
+            .seats
+            .iter()
+            .map(|s| {
+                s.username
+                    .clone()
+                    .unwrap_or_else(|| format!("席位{}", s.seat + 1))
+            })
+            .collect();
+        self.match_started_at = Some(Instant::now());
+        self.last_match_id = None;
+        self.replay_steps = vec![ReplayStep {
+            step: 0,
+            elapsed_ms: 0,
+            actor_seat: None,
+            actor_name: None,
+            kind: "match_start".to_string(),
+            action: None,
+            summary: format!("{} 开局", self.game_type.display_name()),
+            events: Vec::new(),
+            view: initial_replay_view,
+        }];
         self.game = Some(engine);
         self.outcome = None;
         self.pause = None;
@@ -466,6 +497,7 @@ impl Room {
             return None;
         }
 
+        let action_copy = payload.clone();
         let Some(engine) = self.game.as_mut() else {
             self.send_error(conn_id, "invalid_state", "对局尚未初始化");
             return None;
@@ -482,6 +514,14 @@ impl Room {
         let phase = engine.phase();
         let active_seats = engine.active_timer_seats();
         let outcome = engine.outcome();
+        let replay_view = engine.replay_view_json();
+        self.record_replay_step(
+            Some(seat),
+            "action",
+            Some(action_copy),
+            &events,
+            replay_view,
+        );
 
         // Draw negotiation events do not advance turns and must never reset turn clocks or grant increment.
         let is_draw_negotiation_only = !events.is_empty()
@@ -629,6 +669,8 @@ impl Room {
         let phase = engine.phase();
         let active_seats = engine.active_timer_seats();
         let outcome = engine.outcome();
+        let replay_view = engine.replay_view_json();
+        self.record_replay_step(Some(seat), "timeout", None, &events, replay_view);
         self.clock.on_timeout_applied(phase, &active_seats);
 
         if phase == Phase::Finished || outcome.is_some() {
@@ -673,6 +715,14 @@ impl Room {
         let phase = engine.phase();
         let active_seats = engine.active_timer_seats();
         let outcome = engine.outcome();
+        let replay_view = engine.replay_view_json();
+        self.record_replay_step(
+            Some(seat),
+            "disconnect_timeout",
+            None,
+            &events,
+            replay_view,
+        );
 
         if let Some(final_outcome) = outcome {
             if final_outcome.voided {
@@ -749,17 +799,22 @@ impl Room {
     ) -> Option<MatchRecord> {
         let roster_json = self.match_roster_json.take().unwrap_or(players_json);
         let outcome_json = serde_json::to_string(&outcome).unwrap_or_else(|_| "{}".to_string());
+        let steps_json =
+            serde_json::to_string(&self.replay_steps).unwrap_or_else(|_| "[]".to_string());
+        let match_id = Uuid::new_v4().to_string();
         let record = MatchRecord {
-            id: Uuid::new_v4().to_string(),
+            id: match_id.clone(),
             room_code: self.code.clone(),
             game_type: self.game_type.as_str().to_string(),
             players_json: roster_json,
             outcome_json,
+            steps_json,
             finished_at: Utc::now(),
         };
 
         self.status = RoomStatus::Finished;
         self.outcome = Some(outcome);
+        self.last_match_id = Some(match_id);
         self.pause = None;
         self.disconnect_deadlines.clear();
         self.clock.set_paused(true);
@@ -775,8 +830,12 @@ impl Room {
         self.status = RoomStatus::Waiting;
         self.game = None;
         self.outcome = None;
+        self.last_match_id = None;
         self.pause = None;
         self.match_roster_json = None;
+        self.match_roster_names.clear();
+        self.match_started_at = None;
+        self.replay_steps.clear();
         self.disconnect_deadlines.clear();
         self.forfeited_seats.clear();
         self.clock.reset();
@@ -786,6 +845,46 @@ impl Room {
         if self.connections.is_empty() {
             self.all_disconnected_since = Some(Instant::now());
         }
+    }
+
+    fn record_replay_step(
+        &mut self,
+        actor_seat: Option<Seat>,
+        kind: &str,
+        action: Option<Value>,
+        events: &[GameEvent],
+        view: Value,
+    ) {
+        let step = self.replay_steps.len() as u32;
+        let elapsed_ms = self
+            .match_started_at
+            .map(|t| t.elapsed().as_millis() as u64)
+            .unwrap_or(0);
+        let actor_name = actor_seat.map(|s| {
+            self.match_roster_names
+                .get(s)
+                .cloned()
+                .or_else(|| self.seats.get(s).and_then(|info| info.username.clone()))
+                .unwrap_or_else(|| format!("席位{}", s + 1))
+        });
+        let summary = summarize_replay_step(
+            self.game_type,
+            actor_name.as_deref(),
+            kind,
+            action.as_ref(),
+            events,
+        );
+        self.replay_steps.push(ReplayStep {
+            step,
+            elapsed_ms,
+            actor_seat,
+            actor_name,
+            kind: kind.to_string(),
+            action,
+            summary,
+            events: events.to_vec(),
+            view,
+        });
     }
 
     fn vacate_seat(&mut self, seat: Seat) {
@@ -875,6 +974,7 @@ impl Room {
             clock: self.clock.snapshot(),
             game: game_view,
             outcome: self.outcome.clone(),
+            last_match_id: self.last_match_id.clone(),
             seq: self.seq,
         }
     }
@@ -925,5 +1025,84 @@ impl Room {
                 },
             });
         }
+    }
+}
+
+fn summarize_replay_step(
+    game_type: GameType,
+    actor: Option<&str>,
+    kind: &str,
+    action: Option<&Value>,
+    events: &[GameEvent],
+) -> String {
+    let who = actor.unwrap_or("系统");
+    if kind == "timeout" {
+        return format!("{who} 超时处理");
+    }
+    if kind == "disconnect_timeout" {
+        return format!("{who} 离席/掉线判处");
+    }
+    let act = action.and_then(|v| v.get("action")).and_then(Value::as_str);
+    match (game_type, act) {
+        (GameType::Gomoku, Some("place")) => {
+            let r = action.and_then(|v| v["row"].as_u64()).unwrap_or(0) + 1;
+            let c = action.and_then(|v| v["col"].as_u64()).unwrap_or(0) + 1;
+            format!("{who} 落子 ({r}, {c})")
+        }
+        (GameType::Xiangqi, Some("move")) => {
+            let fr = action.and_then(|v| v["from"][0].as_u64()).unwrap_or(0);
+            let fc = action.and_then(|v| v["from"][1].as_u64()).unwrap_or(0);
+            let tr = action.and_then(|v| v["to"][0].as_u64()).unwrap_or(0);
+            let tc = action.and_then(|v| v["to"][1].as_u64()).unwrap_or(0);
+            format!("{who} 行棋 ({fr},{fc})→({tr},{tc})")
+        }
+        (GameType::Doudizhu3 | GameType::Doudizhu4, Some("bid")) => {
+            let score = action.and_then(|v| v["score"].as_u64()).unwrap_or(0);
+            if score == 0 {
+                format!("{who} 不叫")
+            } else {
+                format!("{who} 叫 {score} 分")
+            }
+        }
+        (GameType::Doudizhu3 | GameType::Doudizhu4, Some("double")) => {
+            let dbl = action.and_then(|v| v["double"].as_bool()).unwrap_or(false);
+            if dbl {
+                format!("{who} 加倍")
+            } else {
+                format!("{who} 不加倍")
+            }
+        }
+        (GameType::Doudizhu3 | GameType::Doudizhu4, Some("play")) => {
+            let n = action
+                .and_then(|v| v["card_ids"].as_array())
+                .map_or(0, Vec::len);
+            format!("{who} 出牌 {n} 张")
+        }
+        (GameType::Junqi, Some("swap_setup")) => format!("{who} 调整布阵"),
+        (GameType::Junqi, Some("load_preset")) => format!("{who} 载入预设阵型"),
+        (GameType::Junqi, Some("confirm_setup")) => format!("{who} 锁定布阵"),
+        (GameType::Junqi, Some("move")) => {
+            let from = action.and_then(|v| v["from"].as_u64()).unwrap_or(0);
+            let to = action.and_then(|v| v["to"].as_u64()).unwrap_or(0);
+            let battle = events.iter().any(|e| e.kind == "battle");
+            if battle {
+                format!("{who} 进击 #{from}→#{to}（交锋）")
+            } else {
+                format!("{who} 行军 #{from}→#{to}")
+            }
+        }
+        (_, Some("pass")) => format!("{who} 过牌/虚手"),
+        (_, Some("skip")) => format!("{who} 跳过本轮"),
+        (_, Some("resign") | Some("surrender")) => format!("{who} 认输/投降"),
+        (_, Some("offer_draw")) => format!("{who} 提议和棋"),
+        (_, Some("respond_draw")) => {
+            let acc = action.and_then(|v| v["accept"].as_bool()).unwrap_or(false);
+            if acc {
+                format!("{who} 同意和棋")
+            } else {
+                format!("{who} 拒绝和棋")
+            }
+        }
+        _ => format!("{who} 执行操作"),
     }
 }

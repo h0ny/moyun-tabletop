@@ -25,6 +25,7 @@ import { JunqiRenderer } from './games/junqi';
 import type { GameRenderer } from './games/types';
 import { XiangqiRenderer } from './games/xiangqi';
 import type { Victory3DController } from './lobby3d/index';
+import { ReplayController } from './replay';
 import { ICONS } from './ui/icons';
 import { animateModalOpen, animateScrollUnfurl, prefersReducedMotion } from './ui/motion';
 import { RulesDrawer } from './ui/rules-drawer';
@@ -203,8 +204,9 @@ class RoomController {
           <h2 class="settlement-title" id="settlement-title">本局已定</h2>
           <p class="settlement-reason" id="settlement-reason"></p>
           <div class="settlement-scores" id="settlement-scores"></div>
-          <div class="modal__actions" style="justify-content:center;">
+          <div class="modal__actions" style="justify-content:center;flex-wrap:wrap;">
             <button type="button" class="btn btn--ghost" id="btn-inspect-board">查看终局</button>
+            <button type="button" class="btn btn--secondary" id="btn-open-replay" hidden>复盘重放</button>
             <button type="button" class="btn btn--secondary" id="btn-settlement-lobby">返回大厅</button>
             <button type="button" class="btn btn--primary" id="btn-rematch">再来一局</button>
           </div>
@@ -244,6 +246,13 @@ class RoomController {
         this.settlementDismissedSeq = this.snapshot.seq;
       }
       this.closeSettlement();
+    });
+
+    document.getElementById('btn-open-replay')?.addEventListener('click', () => {
+      const matchId = this.snapshot?.last_match_id;
+      if (matchId) {
+        window.location.href = `/room.html?replay=${encodeURIComponent(matchId)}`;
+      }
     });
 
     document.getElementById('btn-settlement-lobby')?.addEventListener('click', () => {
@@ -582,6 +591,24 @@ class RoomController {
       } else if (snap.status !== 'finished' && existingBtn) {
         existingBtn.remove();
       }
+
+      const existingReplayBtn = document.getElementById('btn-sidebar-replay');
+      if (snap.status === 'finished' && snap.last_match_id && !existingReplayBtn) {
+        const rbtn = document.createElement('button');
+        rbtn.id = 'btn-sidebar-replay';
+        rbtn.type = 'button';
+        rbtn.className = 'btn btn--secondary';
+        rbtn.textContent = '复盘重放';
+        rbtn.addEventListener('click', () => {
+          const matchId = this.snapshot?.last_match_id;
+          if (matchId) {
+            window.location.href = `/room.html?replay=${encodeURIComponent(matchId)}`;
+          }
+        });
+        sidebar.appendChild(rbtn);
+      } else if ((snap.status !== 'finished' || !snap.last_match_id) && existingReplayBtn) {
+        existingReplayBtn.remove();
+      }
     }
   }
 
@@ -706,6 +733,11 @@ class RoomController {
       rematchBtn.hidden = mySeat === null;
     }
 
+    const replayBtn = document.getElementById('btn-open-replay') as HTMLButtonElement | null;
+    if (replayBtn) {
+      replayBtn.hidden = !snap.last_match_id;
+    }
+
     const outcomeKey = `${snap.seq}:${outcome.reason}:${outcome.winners.join(',')}`;
     const isNewlyShown = backdrop.hidden || outcomeKey !== this.lastSettlementOutcomeKey;
     this.lastSettlementOutcomeKey = outcomeKey;
@@ -796,10 +828,14 @@ class RoomController {
 }
 
 const params = new URLSearchParams(window.location.search);
+const replayId = params.get('replay');
 const roomId = params.get('id');
 const spectate = params.get('mode') === 'spectate';
 
-if (!roomId) {
+if (replayId) {
+  const replay = new ReplayController(replayId);
+  void replay.start();
+} else if (!roomId) {
   window.location.href = '/';
 } else {
   const controller = new RoomController(roomId, spectate);

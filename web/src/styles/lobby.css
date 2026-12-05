@@ -563,6 +563,41 @@
   color: var(--ink-600);
 }
 
+.history-modal {
+  max-width: 640px;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--paper-elevated);
+  border: 1px solid var(--paper-border);
+  border-radius: var(--radius-md);
+}
+
+.history-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.history-row__meta {
+  font-size: var(--text-xs);
+  color: var(--ink-600);
+}
+
 /* === Auth Modal Tabs === */
 .auth-tabs {
   display: grid;

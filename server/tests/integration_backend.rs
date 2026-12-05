@@ -213,6 +213,7 @@ async fn db_sqlite_migrations_user_crud_and_match_records() {
         game_type: "gomoku".to_string(),
         players_json: json!([{"seat": 0, "username": "Alice"}]).to_string(),
         outcome_json: json!({"winners": [0], "is_draw": false, "voided": false}).to_string(),
+        steps_json: "[]".to_string(),
         finished_at: Utc::now(),
     };
     db.save_match_record(&record)

@@ -220,6 +220,27 @@ impl GameEngine {
         }
     }
 
+    /// Omniscient view used strictly for post-game replay recording (never sent during live play).
+    pub fn replay_view_json(&self) -> Value {
+        match self {
+            Self::Gomoku(g) => {
+                serde_json::to_value(g.view(Viewer::Spectator)).expect("serialize gomoku replay")
+            }
+            Self::Xiangqi(g) => {
+                serde_json::to_value(g.view(Viewer::Spectator)).expect("serialize xiangqi replay")
+            }
+            Self::Doudizhu3(g) => {
+                serde_json::to_value(g.replay_view()).expect("serialize doudizhu3 replay")
+            }
+            Self::Doudizhu4(g) => {
+                serde_json::to_value(g.replay_view()).expect("serialize doudizhu4 replay")
+            }
+            Self::Junqi(g) => {
+                serde_json::to_value(g.replay_view()).expect("serialize junqi replay")
+            }
+        }
+    }
+
     pub fn phase(&self) -> Phase {
         match self {
             Self::Gomoku(g) => g.phase(),

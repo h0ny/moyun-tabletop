@@ -47,7 +47,7 @@ impl SqliteStore {
 
     pub async fn list_match_records(&self, limit: i64) -> Result<Vec<MatchRecord>, DbError> {
         let rows = sqlx::query(
-            "SELECT id, room_code, game_type, players_json, outcome_json, finished_at \
+            "SELECT id, room_code, game_type, players_json, outcome_json, steps_json, finished_at \
              FROM match_records \
              ORDER BY finished_at DESC \
              LIMIT ?",
@@ -57,6 +57,19 @@ impl SqliteStore {
         .await?;
 
         rows.into_iter().map(row_to_match_record).collect()
+    }
+
+    pub async fn get_match_record(&self, id: &str) -> Result<Option<MatchRecord>, DbError> {
+        let row = sqlx::query(
+            "SELECT id, room_code, game_type, players_json, outcome_json, steps_json, finished_at \
+             FROM match_records \
+             WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        row.map(row_to_match_record).transpose()
     }
 }
 
@@ -111,14 +124,15 @@ impl Storage for SqliteStore {
     async fn save_match_record(&self, record: &MatchRecord) -> Result<(), DbError> {
         sqlx::query(
             "INSERT INTO match_records \
-             (id, room_code, game_type, players_json, outcome_json, finished_at) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+             (id, room_code, game_type, players_json, outcome_json, steps_json, finished_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&record.id)
         .bind(&record.room_code)
         .bind(&record.game_type)
         .bind(&record.players_json)
         .bind(&record.outcome_json)
+        .bind(&record.steps_json)
         .bind(record.finished_at.to_rfc3339())
         .execute(&self.pool)
         .await?;
@@ -198,6 +212,7 @@ fn row_to_match_record(row: sqlx::sqlite::SqliteRow) -> Result<MatchRecord, DbEr
         game_type: row.try_get("game_type")?,
         players_json: row.try_get("players_json")?,
         outcome_json: row.try_get("outcome_json")?,
+        steps_json: row.try_get("steps_json")?,
         finished_at: parse_rfc3339(&finished_raw)?,
     })
 }

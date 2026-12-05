@@ -807,3 +807,116 @@
     margin-left: -22px;
   }
 }
+
+/* === Replay Controls & Timeline === */
+.replay-bar {
+  width: 100%;
+  max-width: 780px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--paper-surface);
+  border: 1px solid var(--paper-border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-paper);
+}
+
+.replay-bar__controls,
+.replay-bar__speeds {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.replay-bar__scrubber {
+  flex: 1 1 180px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.replay-bar__scrubber input[type="range"] {
+  flex: 1;
+  accent-color: var(--seal-red);
+}
+
+.replay-bar__counter {
+  font-size: var(--text-xs);
+  color: var(--ink-600);
+  min-width: 58px;
+  text-align: right;
+}
+
+.rp-speed[aria-pressed="true"] {
+  background: var(--ink-900);
+  color: var(--paper-elevated);
+}
+
+.replay-players {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.replay-timeline-card {
+  display: flex;
+  flex-direction: column;
+  max-height: 520px;
+}
+
+.replay-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.replay-step-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-800);
+  font-size: var(--text-xs);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-ink), border-color var(--dur-fast) var(--ease-ink);
+}
+
+.replay-step-btn:hover {
+  background: var(--paper-wash);
+}
+
+.replay-step-btn--active {
+  background: var(--seal-red-soft);
+  border-color: var(--seal-red);
+  color: var(--ink-900);
+  font-weight: 600;
+}
+
+.replay-step-btn__num {
+  color: var(--seal-red);
+  min-width: 28px;
+}
+
+.replay-step-btn__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.replay-step-btn__time {
+  color: var(--ink-400);
+}

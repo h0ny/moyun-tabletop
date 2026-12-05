@@ -24,6 +24,7 @@ pub struct MatchRecord {
     pub game_type: String,
     pub players_json: String,
     pub outcome_json: String,
+    pub steps_json: String,
     pub finished_at: DateTime<Utc>,
 }
 
@@ -73,6 +74,13 @@ impl Database {
         match self {
             Self::Sqlite(store) => store.list_match_records(limit).await,
             Self::Postgres(store) => store.list_match_records(limit).await,
+        }
+    }
+
+    pub async fn get_match_record(&self, id: &str) -> Result<Option<MatchRecord>, DbError> {
+        match self {
+            Self::Sqlite(store) => store.get_match_record(id).await,
+            Self::Postgres(store) => store.get_match_record(id).await,
         }
     }
 }

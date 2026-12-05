@@ -567,6 +567,29 @@ impl Doudizhu4Game {
             }),
         });
     }
+    pub fn replay_view(&self) -> Doudizhu4View {
+        Doudizhu4View {
+            variant: "doudizhu4",
+            stage: self.stage,
+            current_turn: self.current_turn,
+            my_seat: None,
+            my_hand: None,
+            hand_counts: self.hands.iter().map(Vec::len).collect(),
+            landlord: self.landlord,
+            highest_bid: self.highest_bid,
+            bids: self.bids.to_vec(),
+            doubled: vec![None; NUM_SEATS],
+            kitty: Some(self.kitty.to_vec()),
+            last_play: self.last_play.as_ref().map(|p| p.record.clone()),
+            table_plays: self.table_plays.to_vec(),
+            can_pass: false,
+            multiplier: self.multiplier,
+            bomb_count: self.bomb_count,
+            revealed_hands: Some(self.hands.to_vec()),
+            phase: self.phase(),
+            outcome: self.outcome.clone(),
+        }
+    }
 }
 
 impl Game for Doudizhu4Game {

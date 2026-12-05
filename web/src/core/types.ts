@@ -93,7 +93,46 @@ export interface RoomSnapshot {
   clock: ClockSnapshot;
   game: unknown | null;
   outcome: GameOutcome | null;
+  last_match_id?: string | null;
   seq: number;
+}
+
+export interface ReplayStep {
+  step: number;
+  elapsed_ms: number;
+  actor_seat: Seat | null;
+  actor_name: string | null;
+  kind: string;
+  action: unknown | null;
+  summary: string;
+  events: GameEvent[];
+  view: unknown;
+}
+
+export interface MatchPlayerEntry {
+  seat: Seat;
+  user_id: string | null;
+  username: string | null;
+}
+
+export interface MatchSummaryItem {
+  id: string;
+  room_code: string;
+  game_type: GameType;
+  players: MatchPlayerEntry[];
+  outcome: GameOutcome;
+  step_count: number;
+  finished_at: string;
+}
+
+export interface MatchReplayDetail {
+  id: string;
+  room_code: string;
+  game_type: GameType;
+  players: MatchPlayerEntry[];
+  outcome: GameOutcome;
+  steps: ReplayStep[];
+  finished_at: string;
 }
 
 export interface CreateRoomRequest {

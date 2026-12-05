@@ -665,6 +665,29 @@ impl Doudizhu3Game {
             + u32::from(self.anti_spring);
         1_i32.checked_shl(exp).unwrap_or(i32::MAX)
     }
+    pub fn replay_view(&self) -> Doudizhu3View {
+        Doudizhu3View {
+            variant: "doudizhu3",
+            stage: self.stage,
+            current_turn: self.current_turn,
+            my_seat: None,
+            my_hand: None,
+            hand_counts: self.hands.iter().map(Vec::len).collect(),
+            landlord: self.landlord,
+            highest_bid: self.highest_bid,
+            bids: self.bids.to_vec(),
+            doubled: self.doubled.to_vec(),
+            kitty: Some(self.kitty.to_vec()),
+            last_play: self.last_play.as_ref().map(|p| p.record.clone()),
+            table_plays: self.table_plays.to_vec(),
+            can_pass: false,
+            multiplier: self.base_multiplier(),
+            bomb_count: self.bomb_count + self.rocket_count,
+            revealed_hands: Some(self.hands.to_vec()),
+            phase: self.phase(),
+            outcome: self.outcome.clone(),
+        }
+    }
 }
 
 impl Game for Doudizhu3Game {

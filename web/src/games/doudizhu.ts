@@ -216,6 +216,12 @@ export class DoudizhuRenderer implements GameRenderer {
           view.stage,
           view.doubled?.[seat]
         );
+        const revealedHand =
+          mySeat === null && view.revealed_hands?.[seat]
+            ? `<div style="display:flex;flex-wrap:wrap;gap:2px;margin-top:6px;">${sortCardsDesc(view.revealed_hands[seat])
+                .map((c) => renderCardMarkup(c, { mini: true }))
+                .join('')}</div>`
+            : '';
         return `
           <div class="ddz-seat-box ${isTurn ? 'ddz-seat-box--active' : ''}">
             <div class="ddz-seat-box__head">
@@ -226,6 +232,7 @@ export class DoudizhuRenderer implements GameRenderer {
               <span class="badge badge--neutral">余 ${count} 张</span>
             </div>
             <div class="ddz-seat-box__play">${playHtml}</div>
+            ${revealedHand}
           </div>
         `;
       })

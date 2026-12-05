@@ -11,6 +11,7 @@ import {
   GAME_LABELS,
   GAME_SHORT_SEALS,
   joinRoom,
+  listMatches,
   listRooms,
   loginUser,
   logoutUser,
@@ -301,6 +302,7 @@ function renderShell(): void {
           ).join('')}
         </div>
         <div class="filter-meta">
+          <button type="button" class="btn btn--secondary btn--sm" id="btn-open-history">历史复盘</button>
           <span class="badge badge--neutral" id="server-status-badge" hidden></span>
           <span class="badge badge--neutral" id="room-count-badge">0 个房间</span>
         </div>
@@ -376,6 +378,21 @@ function renderShell(): void {
               <button type="submit" class="btn btn--primary" id="btn-submit-auth">注册并进入</button>
             </div>
           </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Match History & Replay Modal -->
+    <div class="modal-backdrop" id="history-modal-backdrop" hidden>
+      <div class="modal history-modal" role="dialog" aria-modal="true" aria-labelledby="history-modal-title" id="history-modal">
+        <div class="modal__header">
+          <h2 class="modal__title" id="history-modal-title">已结束对局 · 棋谱复盘</h2>
+          <button type="button" class="btn btn--ghost btn--icon" id="btn-close-history" aria-label="关闭">
+            ${ICONS.close}
+          </button>
+        </div>
+        <div class="modal__body" id="history-list-body">
+          <p class="auth-trust-note">正在读取历史对局…</p>
         </div>
       </div>
     </div>
@@ -526,6 +543,17 @@ function bindEvents(): void {
 
   document.getElementById('btn-refresh-rooms')?.addEventListener('click', () => {
     void refreshRooms(true);
+  });
+
+  const historyBackdrop = document.getElementById('history-modal-backdrop');
+  document.getElementById('btn-open-history')?.addEventListener('click', () => {
+    void openHistoryModal();
+  });
+  document.getElementById('btn-close-history')?.addEventListener('click', () => {
+    if (historyBackdrop) historyBackdrop.hidden = true;
+  });
+  historyBackdrop?.addEventListener('click', (e) => {
+    if (e.target === historyBackdrop) historyBackdrop.hidden = true;
   });
 
   const filterTabs = document.getElementById('filter-tabs');
@@ -705,6 +733,58 @@ function openCreateModal(presetGame?: GameType): void {
 function closeCreateModal(): void {
   const backdrop = document.getElementById('create-modal-backdrop');
   if (backdrop) backdrop.hidden = true;
+}
+
+async function openHistoryModal(): Promise<void> {
+  const backdrop = document.getElementById('history-modal-backdrop');
+  const modal = document.getElementById('history-modal');
+  const body = document.getElementById('history-list-body');
+  if (!backdrop || !modal || !body) return;
+
+  backdrop.hidden = false;
+  animateModalOpen(modal);
+  body.innerHTML = `<p class="auth-trust-note">正在读取历史对局…</p>`;
+
+  try {
+    const matches = await listMatches();
+    if (matches.length === 0) {
+      body.innerHTML = `<p class="auth-trust-note">暂无已结束的对局记录，打完一局后会自动保存到这里支持重放。</p>`;
+      return;
+    }
+    body.innerHTML = `<div class="history-list">${matches
+      .map((m) => {
+        const names = m.players.map((p) => p.username || `席位${p.seat + 1}`).join(' / ');
+        const winText = m.outcome.is_draw
+          ? '和局'
+          : m.outcome.winners
+              .map((w) => m.players.find((p) => p.seat === w)?.username || `席位${w + 1}`)
+              .join('、') + ' 胜';
+        const timeStr = new Date(m.finished_at).toLocaleString('zh-CN', {
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        return `
+          <div class="history-row">
+            <div class="history-row__main">
+              <div class="room-card__title-row">
+                <span class="seal-stamp">${GAME_SHORT_SEALS[m.game_type]}</span>
+                <strong>${GAME_LABELS[m.game_type]} #${escapeHtml(m.room_code)}</strong>
+                <span class="badge badge--neutral">共 ${m.step_count} 步</span>
+                <span class="badge badge--finished">${escapeHtml(winText)}</span>
+              </div>
+              <div class="history-row__meta">${escapeHtml(names)} · ${timeStr}</div>
+            </div>
+            <a class="btn btn--primary btn--sm" href="/room.html?replay=${encodeURIComponent(m.id)}">重放</a>
+          </div>
+        `;
+      })
+      .join('')}</div>`;
+  } catch (err) {
+    const msg = err instanceof ApiError ? err.message : '读取对局记录失败';
+    body.innerHTML = `<p class="field__error">${escapeHtml(msg)}</p>`;
+  }
 }
 
 function renderHeaderAuthAndControls(): void {

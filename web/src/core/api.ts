@@ -1,6 +1,8 @@
 import type {
   CreateRoomRequest,
   GameType,
+  MatchReplayDetail,
+  MatchSummaryItem,
   RoomStatus,
   RoomSummary,
   TimerConfig,
@@ -108,6 +110,20 @@ export async function spectateRoom(id: string): Promise<RoomSummary> {
     { method: 'POST' }
   );
   return data.room;
+}
+
+/* === Match History & Replay Endpoints === */
+export async function listMatches(): Promise<MatchSummaryItem[]> {
+  const data = await request<{ matches: MatchSummaryItem[] }>('/api/matches', { method: 'GET' });
+  return data.matches ?? [];
+}
+
+export async function getMatchReplay(id: string): Promise<MatchReplayDetail> {
+  const data = await request<{ match: MatchReplayDetail }>(
+    `/api/matches/${encodeURIComponent(id)}`,
+    { method: 'GET' }
+  );
+  return data.match;
 }
 
 /* === Domain Display Helpers === */

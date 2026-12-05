@@ -82,7 +82,50 @@ pub struct RoomSnapshot {
     pub clock: ClockSnapshot,
     pub game: Option<Value>,
     pub outcome: Option<GameOutcome>,
+    pub last_match_id: Option<String>,
     pub seq: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReplayStep {
+    pub step: u32,
+    pub elapsed_ms: u64,
+    pub actor_seat: Option<Seat>,
+    pub actor_name: Option<String>,
+    pub kind: String,
+    pub action: Option<Value>,
+    pub summary: String,
+    pub events: Vec<GameEvent>,
+    pub view: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchPlayerEntry {
+    pub seat: Seat,
+    pub user_id: Option<String>,
+    pub username: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchSummaryItem {
+    pub id: String,
+    pub room_code: String,
+    pub game_type: GameType,
+    pub players: Vec<MatchPlayerEntry>,
+    pub outcome: GameOutcome,
+    pub step_count: usize,
+    pub finished_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchReplayDetail {
+    pub id: String,
+    pub room_code: String,
+    pub game_type: GameType,
+    pub players: Vec<MatchPlayerEntry>,
+    pub outcome: GameOutcome,
+    pub steps: Vec<ReplayStep>,
+    pub finished_at: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

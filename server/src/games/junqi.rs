@@ -1239,6 +1239,39 @@ impl JunqiGame {
         self.check_draw_unanimity(&mut events);
         Ok(events)
     }
+    /// Omniscient view strictly for post-game replay recording (never sent during live matches).
+    pub fn replay_view(&self) -> JunqiView {
+        let mut pieces = Vec::new();
+        for (node_id, slot) in self.board.iter().enumerate() {
+            let Some(piece) = slot else {
+                continue;
+            };
+            pieces.push(PieceView {
+                node_id: node_id as u16,
+                seat: piece.seat,
+                kind: Some(piece.kind),
+                revealed: true,
+            });
+        }
+        JunqiView {
+            stage: self.phase,
+            my_seat: None,
+            current_turn: self.current_turn,
+            setup_ready: self.setup_ready,
+            eliminated: self.eliminated,
+            timeouts: self.timeouts,
+            commander_dead: self.commander_dead,
+            pieces,
+            legal_targets: Vec::new(),
+            last_battle: self.last_battle.clone(),
+            no_capture_plies: self.no_capture_plies,
+            total_plies: self.total_plies,
+            draw_offer_from: self.draw_offer_from,
+            draw_accepted: self.draw_accepted,
+            phase: self.phase,
+            outcome: self.outcome.clone(),
+        }
+    }
 }
 
 /// Resolves combat between `attacker` and `defender`.

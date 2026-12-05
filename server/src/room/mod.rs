@@ -23,7 +23,11 @@ use uuid::Uuid;
 
 use crate::auth::{self, AuthState, AuthUser};
 use crate::db::{Database, Storage};
-use crate::protocol::{CreateRoomRequest, RoomSummary, UserPublic};
+use crate::games::{GameOutcome, GameType};
+use crate::protocol::{
+    CreateRoomRequest, MatchPlayerEntry, MatchReplayDetail, MatchSummaryItem, ReplayStep,
+    RoomSummary, UserPublic,
+};
 
 use self::instance::{Room, RoomConfig};
 use self::ws::persist_match_record;
@@ -233,6 +237,8 @@ pub fn build_api_app(state: AppState) -> Router {
         .route("/api/rooms", get(list_rooms).post(create_room))
         .route("/api/rooms/{id}/join", post(join_room))
         .route("/api/rooms/{id}/spectate", post(spectate_room))
+        .route("/api/matches", get(list_matches))
+        .route("/api/matches/{id}", get(get_match_replay))
         .route("/ws/rooms/{id}", get(ws_room))
         .with_state(state)
 }
@@ -395,4 +401,104 @@ fn json_error(status: StatusCode, code: &str, message: &str) -> Response {
         })),
     )
         .into_response()
+}
+
+fn parse_game_type_str(s: &str) -> GameType {
+    match s {
+        "gomoku" => GameType::Gomoku,
+        "xiangqi" => GameType::Xiangqi,
+        "doudizhu3" => GameType::Doudizhu3,
+        "doudizhu4" => GameType::Doudizhu4,
+        "junqi" => GameType::Junqi,
+        _ => GameType::Gomoku,
+    }
+}
+
+fn parse_match_record(
+    rec: crate::db::MatchRecord,
+) -> (
+    GameType,
+    Vec<MatchPlayerEntry>,
+    GameOutcome,
+    Vec<ReplayStep>,
+) {
+    let game_type = parse_game_type_str(&rec.game_type);
+    let players: Vec<MatchPlayerEntry> =
+        serde_json::from_str(&rec.players_json).unwrap_or_default();
+    let outcome: GameOutcome = serde_json::from_str(&rec.outcome_json).unwrap_or(GameOutcome {
+        winners: Vec::new(),
+        is_draw: false,
+        voided: false,
+        reason: "finished".to_string(),
+        scores: None,
+    });
+    let steps: Vec<ReplayStep> = serde_json::from_str(&rec.steps_json).unwrap_or_default();
+    (game_type, players, outcome, steps)
+}
+
+async fn list_matches(State(state): State<AppState>) -> Response {
+    match state.db.list_match_records(50).await {
+        Ok(records) => {
+            let matches: Vec<MatchSummaryItem> = records
+                .into_iter()
+                .map(|rec| {
+                    let id = rec.id.clone();
+                    let room_code = rec.room_code.clone();
+                    let finished_at = rec.finished_at.to_rfc3339();
+                    let (game_type, players, outcome, steps) = parse_match_record(rec);
+                    MatchSummaryItem {
+                        id,
+                        room_code,
+                        game_type,
+                        players,
+                        outcome,
+                        step_count: steps.len(),
+                        finished_at,
+                    }
+                })
+                .collect();
+            (StatusCode::OK, Json(serde_json::json!({ "matches": matches }))).into_response()
+        }
+        Err(err) => {
+            tracing::error!(error = %err, "failed to list match records");
+            json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_error",
+                "读取对局记录失败",
+            )
+        }
+    }
+}
+
+async fn get_match_replay(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    match state.db.get_match_record(&id).await {
+        Ok(Some(rec)) => {
+            let match_id = rec.id.clone();
+            let room_code = rec.room_code.clone();
+            let finished_at = rec.finished_at.to_rfc3339();
+            let (game_type, players, outcome, steps) = parse_match_record(rec);
+            let detail = MatchReplayDetail {
+                id: match_id,
+                room_code,
+                game_type,
+                players,
+                outcome,
+                steps,
+                finished_at,
+            };
+            (StatusCode::OK, Json(serde_json::json!({ "match": detail }))).into_response()
+        }
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "match_not_found", "未找到该对局记录"),
+        Err(err) => {
+            tracing::error!(error = %err, match_id = %id, "failed to load match replay");
+            json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_error",
+                "读取对局重放失败",
+            )
+        }
+    }
 }
