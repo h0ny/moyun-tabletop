@@ -3,7 +3,7 @@
 //! exists on the corresponding TypeScript interface in `web/src/core/types.ts`, and that
 //! every documented frontend action JSON payload deserializes cleanly into Rust.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
 use game_server::games::{GameEngine, GameType, TimerConfig, Viewer};
@@ -185,18 +185,108 @@ fn rust_dtos_and_game_views_match_typescript_interfaces() {
         (GameType::Junqi, "JunqiView"),
     ] {
         let engine = GameEngine::new(gt);
-        assert_rust_json_matches_ts_interface(
-            &ts_source,
-            ts_iface,
-            &engine.view_json(Viewer::Player { seat: 0 }),
+        let player_v = engine.view_json(Viewer::Player { seat: 0 });
+        let spec_v = engine.view_json(Viewer::Spectator);
+        let replay_v = engine.replay_view_json();
+        assert_rust_json_matches_ts_interface(&ts_source, ts_iface, &player_v);
+        assert_rust_json_matches_ts_interface(&ts_source, ts_iface, &spec_v);
+        assert_rust_json_matches_ts_interface(&ts_source, ts_iface, &replay_v);
+
+        let spec_keys: BTreeSet<&str> = spec_v
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let replay_keys: BTreeSet<&str> = replay_v
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            spec_keys, replay_keys,
+            "{gt:?}: replay_view_json keys drifted from view_json keys"
         );
-        assert_rust_json_matches_ts_interface(
-            &ts_source,
-            ts_iface,
-            &engine.view_json(Viewer::Spectator),
-        );
-        assert_rust_json_matches_ts_interface(&ts_source, ts_iface, &engine.replay_view_json());
     }
+}
+
+fn pascal_to_snake(name: &str) -> String {
+    let mut out = String::new();
+    for (i, ch) in name.chars().enumerate() {
+        if ch.is_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.extend(ch.to_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+#[test]
+fn client_message_variants_match_typescript_union_bidirectionally() {
+    let proto_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/protocol.rs");
+    let proto_src = std::fs::read_to_string(&proto_path).expect("read protocol.rs");
+    let ts_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/src/core/types.ts");
+    let ts_src = std::fs::read_to_string(&ts_path).expect("read types.ts");
+
+    // Extract Rust enum ClientMessage variants -> snake_case
+    let enum_start = proto_src
+        .find("pub enum ClientMessage {")
+        .expect("ClientMessage enum not found");
+    let enum_rest = &proto_src[enum_start + "pub enum ClientMessage {".len()..];
+    let mut depth = 1usize;
+    let mut enum_end = 0usize;
+    for (idx, ch) in enum_rest.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    enum_end = idx;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let enum_body = &enum_rest[..enum_end];
+    let mut rust_variants = BTreeSet::new();
+    for line in enum_body.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with('#') {
+            continue;
+        }
+        let ident: String = trimmed
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if !ident.is_empty() && ident.chars().next().is_some_and(char::is_uppercase) {
+            rust_variants.insert(pascal_to_snake(&ident));
+        }
+    }
+
+    // Extract TS ClientMessage union `{ type: '...' }` tags
+    let ts_start = ts_src
+        .find("export type ClientMessage =")
+        .expect("TS ClientMessage not found");
+    let ts_rest = &ts_src[ts_start..];
+    let ts_end = ts_rest.find(";\n").unwrap_or(ts_rest.len());
+    let ts_block = &ts_rest[..ts_end];
+    let mut ts_variants = BTreeSet::new();
+    for part in ts_block.split("type: '").skip(1) {
+        if let Some(tag) = part.split('\'').next() {
+            ts_variants.insert(tag.to_string());
+        }
+    }
+
+    assert_eq!(
+        rust_variants, ts_variants,
+        "ClientMessage wire variants drifted between server/src/protocol.rs and web/src/core/types.ts"
+    );
 }
 
 #[test]

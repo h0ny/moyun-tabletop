@@ -112,7 +112,7 @@ if (existsSync(distIndex)) {
   }
 }
 
-// 6. Verify markdown image links in README.md and docs/games/*.md resolve to real files
+// 6. Verify all local markdown links & image links in README.md and docs/games/*.md resolve to real files
 const mdFiles = [join(REPO_ROOT, 'README.md')];
 const docsGamesDir = join(REPO_ROOT, 'docs/games');
 if (existsSync(docsGamesDir)) {
@@ -124,12 +124,12 @@ for (const md of mdFiles) {
   if (!existsSync(md)) continue;
   const dir = resolve(md, '..');
   const txt = readFileSync(md, 'utf8');
-  for (const m of txt.matchAll(/!\[[^\]]*\]\(([^)]+)\)|<img[^>]+src="([^"]+)"/g)) {
+  for (const m of txt.matchAll(/!?\[[^\]]*\]\(([^)#]+)(?:#[^)]*)?\)|<img[^>]+src="([^"]+)"/g)) {
     const link = (m[1] || m[2] || '').trim();
-    if (!link || /^https?:\/\//i.test(link)) continue;
+    if (!link || /^(?:https?:|mailto:|#)/i.test(link)) continue;
     const resolved = resolve(dir, link);
     if (!existsSync(resolved)) {
-      errors.push(`${md.replace(REPO_ROOT + '/', '')}: broken image reference -> ${link}`);
+      errors.push(`${md.replace(REPO_ROOT + '/', '')}: broken local reference -> ${link}`);
     }
   }
 }

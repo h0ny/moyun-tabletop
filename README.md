@@ -136,12 +136,11 @@ game-saas/
 ├── blender/                    # Blender 5.3 程序化 3D 资产脚本
 ├── docs/
 │   ├── games/                  # 四类棋牌详细规则与多视角说明
-│   ├── screenshots/            # 平台实景高清截图
-│   └── GAME_PROTOCOL_CONTRACT.md
+│   └── screenshots/            # 平台实景高清截图
 ├── server/                     # Rust + Axum + SQLx (SQLite / PostgreSQL)
 │   ├── migrations/{sqlite,postgres}/
 │   ├── src/{auth,db,games,room}/
-│   └── tests/{integration_backend,spectator_perspectives}.rs
+│   └── tests/{integration_backend,replay_recording,spectator_perspectives,wire_contract_parity}.rs
 └── web/                        # 多页面 HTML + TypeScript + Vite + Three.js + GSAP
     ├── public/{brand,models}/
     ├── scripts/lint-all.mjs
