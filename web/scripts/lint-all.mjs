@@ -172,6 +172,44 @@ for (const md of mdFiles) {
   }
 }
 
+// 7. SEO & AI-SEO (AgentReady AR-FIND-01 / AR-READ-01) guardrails
+const indexHtml = readFileSync(join(WEB_ROOT, 'index.html'), 'utf8');
+if (!/<meta\b[^>]*name=["']description["'][^>]*content=["'][^"']{40,}["']/i.test(indexHtml)) {
+  errors.push('web/index.html: missing substantive <meta name="description">');
+}
+if (!/<meta\b[^>]*property=["']og:title["']/i.test(indexHtml)) {
+  errors.push('web/index.html: missing Open Graph og:title metadata');
+}
+if (!/<link\b[^>]*href=["']\/llms\.txt["']/i.test(indexHtml)) {
+  errors.push('web/index.html: missing <link> reference to /llms.txt');
+}
+const ldMatch = indexHtml.match(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/i);
+if (!ldMatch) {
+  errors.push('web/index.html: missing JSON-LD structured data');
+} else {
+  try {
+    JSON.parse(ldMatch[1]);
+  } catch (err) {
+    errors.push(`web/index.html: invalid JSON-LD (${err.message})`);
+  }
+}
+const mainAppMatch = indexHtml.match(/<main\b[^>]*id=["']app["'][^>]*>([\s\S]*?)<\/main>/i);
+if (!mainAppMatch || mainAppMatch[1].replace(/<[^>]+>/g, '').trim().length < 80) {
+  errors.push('web/index.html: <main id="app"> must include initial semantic HTML content (AR-READ-01)');
+}
+
+const roomHtml = readFileSync(join(WEB_ROOT, 'room.html'), 'utf8');
+if (!/<meta\b[^>]*name=["']robots["'][^>]*content=["'][^"']*noindex/i.test(roomHtml)) {
+  errors.push('web/room.html: private room shell must declare <meta name="robots" content="noindex, nofollow">');
+}
+
+for (const pubRel of ['web/public/robots.txt', 'web/public/sitemap.xml', 'web/public/llms.txt', 'web/public/llms-full.txt']) {
+  const full = join(REPO_ROOT, pubRel);
+  if (!existsSync(full) || readFileSync(full, 'utf8').trim().length < 20) {
+    errors.push(`${pubRel}: missing or empty SEO/AI discovery file`);
+  }
+}
+
 if (errors.length > 0) {
   console.error(`UI & Asset Lint FAILED (${errors.length} issue(s)):\n- ` + errors.join('\n- '));
   process.exit(1);

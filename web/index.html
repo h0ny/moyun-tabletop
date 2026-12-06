@@ -4,13 +4,134 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#f4efe6" />
+    <title>墨韵棋社 — 局域网自托管水墨棋牌平台（五子棋・象棋・国象・斗地主・军棋）</title>
+    <meta
+      name="description"
+      content="墨韵棋社是一款免费开源的局域网自托管水墨棋牌平台：单二进制 Rust 服务端内置 SQLite 并支持 PostgreSQL，提供五子棋、中国象棋（WXF 2018）、国际象棋（FIDE）、三/四人斗地主与双人/四国军棋，支持 3D 大厅、暗棋防作弊、实时观战与全步骤复盘。"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:site_name" content="墨韵棋社" />
+    <meta property="og:title" content="墨韵棋社 — 局域网自托管水墨棋牌平台" />
+    <meta
+      property="og:description"
+      content="无需公网、无需订阅。单二进制 Rust 服务端 + Blender 3D 水墨大厅 + 7 套服务端权威棋牌引擎，局域网浏览器即开即玩。"
+    />
+    <meta property="og:image" content="/brand/moyun-logo-horizontal.svg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="墨韵棋社 — 局域网自托管水墨棋牌平台" />
+    <meta
+      name="twitter:description"
+      content="免费开源单二进制 Rust 局域网棋牌室，覆盖五子棋、中国象棋、国际象棋、三/四人斗地主与双人/四国军棋。"
+    />
     <link rel="icon" type="image/svg+xml" href="/brand/moyun-logo-icon.svg" />
-    <title>墨韵棋社 · 局域网棋牌室</title>
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs Context" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "name": "墨韵棋社 (Moyun Tabletop)",
+            "applicationCategory": "GameApplication",
+            "operatingSystem": "Linux, macOS, Windows, Docker, Web Browser",
+            "inLanguage": "zh-CN",
+            "softwareVersion": "0.1.0",
+            "dateModified": "2026-12-06",
+            "description": "免费开源、可局域网自托管的多人水墨棋牌平台。单二进制 Rust 服务端内置 SQLite 并支持无缝切换 PostgreSQL，涵盖五子棋、中国象棋（WXF 2018）、国际象棋（FIDE）、三人/四人斗地主与双人/四国军棋。",
+            "url": "https://github.com/h0ny/moyun-tabletop",
+            "downloadUrl": "https://github.com/h0ny/moyun-tabletop/releases/tag/v0.1.0",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "CNY"
+            },
+            "featureList": [
+              "五子棋（2025 自由规则）",
+              "中国象棋（WXF 2018 完整棋例）",
+              "国际象棋（FIDE 标准规则）",
+              "三人斗地主（2016 国标）与四人斗地主（两副牌 rule90）",
+              "双人 60 点与四国 129 点暗棋军棋（右键敌子可视化备注）",
+              "服务端多视角物理裁剪防作弊、实时观战与 2.5D 全步骤复盘",
+              "SQLite 开箱即用与 PostgreSQL 无缝切换"
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "墨韵棋社需要公网服务器或付费订阅吗？",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "不需要。墨韵棋社完全免费开源，一台局域网内的 Linux、macOS 或 Windows 主机启动单个 Rust 二进制或 Docker 容器即可，好友用浏览器打开即可联机。"
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "墨韵棋社支持哪些棋牌游戏？",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "内置七套服务端权威规则引擎：五子棋、中国象棋（WXF 2018）、国际象棋（FIDE）、三人斗地主、四人两副牌斗地主、双人军棋与四国军棋。"
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "暗棋与斗地主如何防止前端看牌作弊？",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "所有规则校验与视角隔离均在 Rust 服务端完成，未公开手牌与暗子在网络下发前物理裁剪，绝不发送到对手或观战者浏览器。"
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "对局中途断线或刷新页面会判负吗？",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "不会。掉线后自动进入断线暂停保护（默认 3 分钟，建房可调 1–15 分钟），刷新页面凭签名 httpOnly Cookie 直接回座继续对局。"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="lobby-3d-root" aria-hidden="true"></div>
-    <noscript><p style="padding:24px;text-align:center;">请启用 JavaScript 以使用墨韵棋社。</p></noscript>
-    <main id="app"></main>
+    <main id="app">
+      <article style="max-width:760px;margin:48px auto;padding:28px 24px;background:#faf6ee;border:1px solid #e2d9c8;border-radius:14px;color:#1f1c18;line-height:1.7;">
+        <header>
+          <h1 style="margin:0 0 8px;font-size:1.75rem;">墨韵棋社 — 局域网自托管水墨棋牌平台</h1>
+          <p style="margin:0 0 16px;color:#574f45;">
+            免费开源、零订阅费、无需公网。单二进制 Rust 服务端内置 SQLite（支持无缝切换 PostgreSQL），搭配 Blender 3D 水墨大厅与 2.5D 宣纸牌桌，局域网浏览器即开即玩。
+          </p>
+        </header>
+        <section aria-labelledby="supported-games-heading">
+          <h2 id="supported-games-heading" style="font-size:1.15rem;margin:20px 0 8px;">内置七套服务端权威棋牌规则</h2>
+          <ul style="margin:0;padding-left:20px;">
+            <li><strong>五子棋</strong>：2 人，2025 自由规则（15×15 棋盘，支持步时/包干/加秒）。</li>
+            <li><strong>中国象棋</strong>：2 人，WXF 2018 完整棋例与真假根循环裁定。</li>
+            <li><strong>国际象棋</strong>：2 人，FIDE 标准规则（王车易位、过路兵、升变、逼和与三次重复）。</li>
+            <li><strong>三人 / 四人斗地主</strong>：2016 竞技二打一国标 / 腾讯两副牌 rule90。</li>
+            <li><strong>双人 / 四国军棋</strong>：60 点 1v1 与 129 点 2v2 暗棋，支持右键敌子可视化推理备注。</li>
+          </ul>
+        </section>
+        <section aria-labelledby="core-highlights-heading">
+          <h2 id="core-highlights-heading" style="font-size:1.15rem;margin:20px 0 8px;">核心特性与防作弊架构</h2>
+          <p style="margin:0;">
+            暗子与未公开手牌由 Rust 服务端按玩家/观战者视角物理裁剪；支持建房开关观战、断线暂停保护（默认 3 分钟）与赛后 2.5D 逐着复盘。
+          </p>
+        </section>
+        <footer style="margin-top:20px;font-size:0.9rem;color:#6c6358;">
+          <a href="/llms.txt">AI / 机器可读说明（llms.txt）</a> ·
+          <a href="/llms-full.txt">完整规格文档（llms-full.txt）</a> ·
+          <a href="https://github.com/h0ny/moyun-tabletop" rel="noopener">GitHub 开源仓库</a>
+        </footer>
+        <noscript><p style="margin-top:16px;color:#9b2c2c;">请启用 JavaScript 以进入实时交互大厅与 3D 棋牌桌。</p></noscript>
+      </article>
+    </main>
     <script type="module" src="/src/lobby.ts"></script>
   </body>
 </html>

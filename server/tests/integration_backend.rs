@@ -809,7 +809,7 @@ async fn room_clock_respects_pause_increment_and_timeout() {
 }
 
 #[tokio::test]
-async fn build_app_serves_static_files_with_index_fallback() {
+async fn build_app_serves_static_files_and_returns_404_for_missing_routes() {
     use game_server::room::build_app;
 
     let tmp = TempDir::new().expect("tempdir");
@@ -819,6 +819,9 @@ async fn build_app_serves_static_files_with_index_fallback() {
         .expect("write index");
     std::fs::write(web_dir.join("room.html"), "<html><body>Room</body></html>")
         .expect("write room");
+    std::fs::write(web_dir.join("robots.txt"), "User-agent: *\nAllow: /\n")
+        .expect("write robots");
+    std::fs::write(web_dir.join("llms.txt"), "# Moyun Tabletop\n").expect("write llms");
 
     let db = Database::connect("sqlite::memory:")
         .await
@@ -833,6 +836,14 @@ async fn build_app_serves_static_files_with_index_fallback() {
     });
 
     let client = http_client();
+    let index_resp = client
+        .get(format!("http://{addr}/"))
+        .send()
+        .await
+        .expect("get /");
+    assert_eq!(index_resp.status(), StatusCode::OK);
+    assert!(index_resp.text().await.expect("index text").contains("Lobby"));
+
     let room_html = client
         .get(format!("http://{addr}/room.html"))
         .send()
@@ -843,15 +854,23 @@ async fn build_app_serves_static_files_with_index_fallback() {
         .expect("text");
     assert!(room_html.contains("Room"));
 
-    let fallback = client
+    let llms_resp = client
+        .get(format!("http://{addr}/llms.txt"))
+        .send()
+        .await
+        .expect("get llms.txt");
+    assert_eq!(llms_resp.status(), StatusCode::OK);
+
+    let missing = client
         .get(format!("http://{addr}/nonexistent/route"))
         .send()
         .await
-        .expect("get fallback")
-        .text()
-        .await
-        .expect("text");
-    assert!(fallback.contains("Lobby"));
+        .expect("get missing route");
+    assert_eq!(
+        missing.status(),
+        StatusCode::NOT_FOUND,
+        "unknown static paths must return HTTP 404 instead of a soft-404 index.html"
+    );
 }
 
 #[tokio::test]

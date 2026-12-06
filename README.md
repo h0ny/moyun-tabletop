@@ -1,9 +1,10 @@
 <div align="center">
   <img src="web/public/brand/moyun-logo-horizontal.svg" alt="墨韵棋社 Logo" width="240" />
-  <p><strong>局域网私密水墨棋牌平台</strong> · 单二进制 Rust 服务端 + Blender 3D 大厅 + 2.5D 水墨牌桌</p>
+  <h1>墨韵棋社（Moyun Tabletop）</h1>
+  <p><strong>免费开源的局域网自托管水墨棋牌平台</strong> · 单二进制 Rust 服务端 + Blender 3D 大厅 + 2.5D 水墨牌桌</p>
 </div>
 
-无需公网、无需订阅、不依赖第三方平台。一台主机启动单个 Rust 二进制（或 Docker 容器），局域网内好友用浏览器打开即可注册入座、实时观战、断线暂停保护（默认 3 分钟，建房可调）与刷新回座。
+**墨韵棋社（Moyun Tabletop）**是一款免费开源、专为局域网与私密自托管打造的多人棋牌平台，无需公网、无需订阅、不依赖第三方平台。一台主机启动单个 Rust 二进制（支持 [预编译发行包](https://github.com/h0ny/moyun-tabletop/releases) 或 Docker 容器），局域网内好友用浏览器打开即可注册入座、实时观战、断线暂停保护（默认 3 分钟，建房可调）与 2.5D 全步骤复盘。
 
 ![墨韵棋社 3D 水墨大厅与实时房间进度](docs/screenshots/lobby-3d.png)
 
@@ -45,12 +46,18 @@
 > [!TIP]
 > 四国军棋同局**玩家视角 vs 观战视角**暗子隔离实景对比见 [docs/games/junqi.md](docs/games/junqi.md)。
 
-## 一键启动（本机环境）
+## 快速开始
+
+### 方式 A：直接下载预编译包（推荐，零依赖）
+
+从 [GitHub Releases](https://github.com/h0ny/moyun-tabletop/releases) 下载对应平台压缩包（Linux x86_64 / macOS ARM64 / Windows x86_64），解压后在解压目录直接运行 `./game-server`（Windows 运行 `game-server.exe`），好友用浏览器访问终端打印的局域网地址即可。
+
+### 方式 B：从源码一键启动
 
 前置要求：Rust（`cargo`）、Node.js ≥ 20（`npm`）。
 
 ```bash
-git clone <repo-url> && cd game-saas
+git clone https://github.com/h0ny/moyun-tabletop.git && cd moyun-tabletop
 ./scripts/start.sh
 ```
 
@@ -125,3 +132,20 @@ docker compose --profile sqlite --profile postgres down
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender --background --python blender/build_assets.py
 ```
+
+## 常见问题（FAQ）
+
+**需要公网服务器或付费订阅吗？**
+不需要。项目完全免费开源，局域网内任意一台 Linux、macOS 或 Windows 主机运行单个程序或 Docker 容器即可，好友用手机或电脑浏览器直接联机。
+
+**斗地主和暗棋如何防止通过浏览器开发者工具看牌作弊？**
+所有规则校验与视角裁剪都在 Rust 服务端完成。未公开手牌、敌方暗子以及军棋布阵阶段的敌子 ID 均在服务端物理剥离，绝不下发到其他玩家或观战者客户端。
+
+**对局中途断网或误刷新页面会直接判负吗？**
+不会。掉线后对局自动暂停并保留座位（默认 3 分钟，建房可调 1–15 分钟），刷新页面凭签名 `httpOnly` Cookie 自动回到原座位继续对局。
+
+**支持哪些数据库与部署方式？**
+默认内置 SQLite（WAL 模式，零配置），仅需传入 `DATABASE_URL=postgres://...` 即可切换 PostgreSQL 16；支持预编译单二进制、源码构建与 Docker Compose 三种部署方式。
+
+**AI / 机器可读说明文件在哪？**
+站点根目录提供 `/llms.txt`（精简概览）、`/llms-full.txt`（完整规格）与 `/robots.txt`，便于搜索引擎与 AI 助手准确读取项目规则与部署参数。

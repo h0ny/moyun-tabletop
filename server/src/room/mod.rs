@@ -17,7 +17,7 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tower_http::compression::CompressionLayer;
-use tower_http::services::{ServeDir, ServeFile};
+use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
@@ -279,10 +279,9 @@ impl FromRef<AppState> for RoomManager {
 }
 
 /// Builds the full HTTP + WebSocket Axum router including `/healthz`, auth, rooms, WS, and
-/// static file serving from `web_dist_dir` (with `index.html` fallback).
+/// static file serving from `web_dist_dir` (returns real 404 for unknown paths to avoid soft-404s).
 pub fn build_app(state: AppState, web_dist_dir: &Path) -> Router {
-    let index_file = web_dist_dir.join("index.html");
-    let static_service = ServeDir::new(web_dist_dir).fallback(ServeFile::new(index_file));
+    let static_service = ServeDir::new(web_dist_dir);
 
     build_api_app(state)
         .fallback_service(static_service)

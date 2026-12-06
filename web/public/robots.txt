@@ -1,0 +1,11 @@
+# Default wildcard policy allows search engines and AI discovery crawlers
+# (Googlebot, Bingbot, OAI-SearchBot, PerplexityBot, Claude-SearchBot, etc.)
+# while keeping private room/API/WebSocket endpoints out of search indexes.
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /ws/
+Disallow: /room.html
+
+Sitemap: /sitemap.xml
+# AI context files: /llms.txt and /llms-full.txt
