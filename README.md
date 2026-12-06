@@ -10,9 +10,9 @@
 ## 核心特性
 
 - **七套服务端权威规则引擎**：规则全部在 Rust 服务端校验与推进，前端仅发操作意图与渲染快照，杜绝两端规则不一致。
-- **严格的多视角隐藏信息隔离**：支持建房开启/关闭观战；观战者实时接收走子、战况、手牌剩余张数与倒计时，暗子与未公开手牌由服务端 `Game::view(Viewer)` 物理裁剪，绝不下发给对手或观战者。
+- **严格的多视角隐藏信息隔离**：支持建房开启/关闭观战；观战者实时接收走子、战况、手牌剩余张数与倒计时，暗子与未公开手牌由服务端按视角物理裁剪，绝不下发给对手或观战者。
 - **SQLite 开箱即用，PostgreSQL 无缝切换**：默认内置零配置 SQLite（WAL 模式，`data/game.db`）；只需设置 `DATABASE_URL=postgres://...` 即自动切换 PostgreSQL 与对应迁移脚本，无需改代码或重编译。
-- **Blender 3D 大厅 + 2.5D 水墨牌桌**：Blender 5.3 程序化建模导出轻量化 GLB（合计 449 KB），Three.js 渲染悬浮宣纸画卷与墨韵粒子；牌桌采用高可读性 SVG + CSS 2.5D + GSAP 动效，兼顾桌面与移动端帧率。
+- **Blender 3D 大厅 + 2.5D 水墨牌桌**：Blender 5.3 程序化建模导出轻量化 GLB，Three.js 渲染悬浮宣纸画卷与墨韵粒子；牌桌采用高可读性 SVG + CSS 2.5D + GSAP 动效，兼顾桌面与移动端帧率。
 - **断线保护与统一计时**：对局中掉线自动暂停并保留座位（默认 3 分钟，建房可配置 1–15 分钟，也支持服务端环境变量调整），刷新页面凭 `httpOnly` 签名 Cookie 直接归位；所有游戏均支持房主自定义步时、包干或加秒。
 
 ## 支持游戏与详细规则文档
@@ -110,17 +110,13 @@ docker compose --profile sqlite --profile postgres down
 | `COOKIE_SECURE` | `false` | 是否为会话 Cookie 开启 `Secure`（HTTPS 部署请设为 `true`，本地局域网 HTTP 保持 `false`） |
 | `TRUST_PROXY` | `false` | 是否信任反代透传的 `X-Forwarded-For` 作为限流客户端 IP（仅当确认流量必经受信任反代时设为 `true`） |
 
-## 测试与静态检查（并行加速）
+## 测试与静态检查
 
-项目固化了全栈并行检查脚本 [`scripts/check.sh`](scripts/check.sh)（也可直接 `make check`），同时并行运行 3 条独立检查通道：
+运行全栈并行门禁（Rust 测试、Clippy 与前端类型检查 / Lint / 构建，也可执行 `make check`）：
 
 ```bash
 ./scripts/check.sh
 ```
-
-- **Rust 全量测试（`--features fast-test-hash`）**：94 项单元测试 + 29 项后端/鉴权/观战/复盘/协议契约与安全回归集成测试（测试专用轻量化 Argon2 参数，生产构建始终保持完整 Argon2id，使全套多账号集成测试耗时控制在数秒内）。
-- **Rust 严格 Clippy**：独立 `target-clippy` 缓存避免与测试争抢构建锁，开启 `--all-targets --all-features --locked -- -D warnings`。
-- **前端校验与打包**：TypeScript 严格类型检查、`web/scripts/lint-all.mjs`（禁裸原生 `<select>`、强制 `color-scheme: light`、禁 `core/games` 中显式 `any` 与残留 `console.log`、GLB 体积预算 ≤ 800 KB、文档图片链接完整性校验）与 Vite 生产构建。
 
 ## 重新生成 Blender 3D 资产（可选）
 
@@ -128,28 +124,4 @@ docker compose --profile sqlite --profile postgres down
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender --background --python blender/build_assets.py
-```
-
-## 目录结构
-
-```text
-game-saas/
-├── Dockerfile                  # 三阶段生产镜像（Node + Rust + Debian slim）
-├── docker-compose.yml          # SQLite 与 PostgreSQL 16 独立 profile 编排
-├── Makefile                    # start / check / test / lint / docker-* 快捷入口
-├── scripts/
-│   ├── start.sh                # 一键构建并启动
-│   └── check.sh                # 三通道并行测试 + Lint + 构建门禁
-├── blender/                    # Blender 5.3 程序化 3D 资产脚本
-├── docs/
-│   ├── games/                  # 四类棋牌详细规则与多视角说明
-│   └── screenshots/            # 平台实景高清截图
-├── server/                     # Rust + Axum + SQLx (SQLite / PostgreSQL)
-│   ├── migrations/{sqlite,postgres}/
-│   ├── src/{auth,db,games,room}/
-│   └── tests/{integration_backend,replay_recording,spectator_perspectives,wire_contract_parity}.rs
-└── web/                        # 多页面 HTML + TypeScript + Vite + Three.js + GSAP
-    ├── public/{brand,models}/
-    ├── scripts/lint-all.mjs
-    └── src/{core,games,lobby3d,styles,ui}/
 ```

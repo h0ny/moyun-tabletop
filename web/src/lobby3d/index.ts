@@ -195,11 +195,11 @@ export async function mountLobby3D(container: HTMLElement): Promise<Lobby3DContr
   stageGroup.add(scrollObj);
   stageGroup.add(piecesObj);
 
-  // Build interactive rigs for each of the 4 named Blender pieces
+  // Build interactive rigs for each of the 5 named Blender pieces
   const pieceRigs = new Map<PieceKey, PieceRig>();
   const pickableMeshes: THREE.Object3D[] = [];
   const meshToPieceKey = new Map<THREE.Object3D, PieceKey>();
-  const pieceKeys: PieceKey[] = ['gomoku', 'xiangqi', 'doudizhu', 'junqi'];
+  const pieceKeys: PieceKey[] = ['gomoku', 'xiangqi', 'chess', 'doudizhu', 'junqi'];
 
   pieceKeys.forEach((key, idx) => {
     const node = piecesObj.getObjectByName(PIECE_NODE_NAMES[key]);
@@ -228,7 +228,7 @@ export async function mountLobby3D(container: HTMLElement): Promise<Lobby3DContr
       basePosition: node.position.clone(),
       baseRotation: node.rotation.clone(),
       baseScale: node.scale.clone(),
-      phaseOffset: idx * 1.57,
+      phaseOffset: (idx * Math.PI * 2) / pieceKeys.length,
       highlightColor: new THREE.Color(PIECE_HIGHLIGHT_COLORS[key]),
       emissiveMaterials,
       currentLift: 0,
@@ -307,7 +307,7 @@ export async function mountLobby3D(container: HTMLElement): Promise<Lobby3DContr
     smoothPointer.x = THREE.MathUtils.damp(smoothPointer.x, targetPointer.x, 4.5, dt);
     smoothPointer.y = THREE.MathUtils.damp(smoothPointer.y, targetPointer.y, 4.5, dt);
 
-    // Throttled raycast hover against the explicit 4-piece mesh list (~30Hz max)
+    // Throttled raycast hover against the explicit 5-piece mesh list (~30Hz max)
     if (pointerDirty && !transitionActive && nowMs - lastRaycastMs > 32 && pickableMeshes.length > 0) {
       pointerDirty = false;
       lastRaycastMs = nowMs;

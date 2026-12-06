@@ -7,7 +7,7 @@ Generates two lightweight, PBR-textured glTF/GLB assets for the Three.js lobby:
        curvature, turned rosewood rollers, brushed brass endcaps, ebony inlay trim,
        and a carved Duanxi inkstone with liquid ink pool & calligraphy brush accent.
   2. web/public/models/scholar_pieces.glb
-     - Named child groups: Piece_Gomoku, Piece_Xiangqi, Piece_Doudizhu, Piece_Junqi
+     - Named child groups: Piece_Gomoku, Piece_Xiangqi, Piece_Chess, Piece_Doudizhu, Piece_Junqi
        for individual hover, orbit, and card-focus elevation in Three.js.
 
 Also renders a studio Cycles hero preview PNG for visual QA.
@@ -928,7 +928,7 @@ def build_ink_scroll_board(mats: dict[str, bpy.types.Material]) -> bpy.types.Obj
 
 
 # ---------------------------------------------------------------------------
-# Asset 2: Sculpted Scholar Game Pieces (4 Named Groups)
+# Asset 2: Sculpted Scholar Game Pieces (5 Named Groups)
 # ---------------------------------------------------------------------------
 
 def _build_go_stone(name: str, radius: float, height: float, mat: bpy.types.Material, parent: bpy.types.Object) -> bpy.types.Object:
@@ -949,7 +949,7 @@ def _build_go_stone(name: str, radius: float, height: float, mat: bpy.types.Mate
 def build_piece_gomoku(mats: dict[str, bpy.types.Material], root: bpy.types.Object) -> bpy.types.Object:
     """Piece_Gomoku: Carved obsidian & celadon-jade bi-convex Go stones with walnut saucer."""
     group = bpy.data.objects.new("Piece_Gomoku", None)
-    group.location = (-0.84, -0.34, 0.24)
+    group.location = (-0.98, -0.26, 0.24)
     _link_obj(group, parent=root)
 
     # Turned dark rosewood stone saucer dish with matte interior
@@ -1035,7 +1035,7 @@ def _build_xiangqi_disc(
 def build_piece_xiangqi(mats: dict[str, bpy.types.Material], root: bpy.types.Object) -> bpy.types.Object:
     """Piece_Xiangqi: Sculpted rosewood '帥' & dark ebony '將' Xiangqi medallions."""
     group = bpy.data.objects.new("Piece_Xiangqi", None)
-    group.location = (0.14, 0.34, 0.28)
+    group.location = (-0.34, 0.44, 0.28)
     _link_obj(group, parent=root)
 
     # Hero Red Rosewood General ("帥") leaning heroically toward viewer
@@ -1148,7 +1148,7 @@ def _build_bowed_card(
 def build_piece_doudizhu(mats: dict[str, bpy.types.Material], root: bpy.types.Object) -> bpy.types.Object:
     """Piece_Doudizhu: Tactile arched playing-card fan of 5 ink-wash cards, Joker front-and-center."""
     group = bpy.data.objects.new("Piece_Doudizhu", None)
-    group.location = (1.06, -0.40, 0.32)
+    group.location = (1.10, -0.34, 0.32)
     _link_obj(group, parent=root)
 
     # Pivot cards gracefully in an overlapping fan facing toward the viewer
@@ -1322,12 +1322,254 @@ def build_piece_junqi(mats: dict[str, bpy.types.Material], root: bpy.types.Objec
     return group
 
 
+def _build_chess_king(
+    mats: dict[str, bpy.types.Material],
+    parent: bpy.types.Object,
+) -> bpy.types.Object:
+    """Turned Staunton White King in warm ivory-porcelain with brushed brass collar & cross finial."""
+    king_root = bpy.data.objects.new("Chess_White_King", None)
+    _link_obj(king_root, parent=parent)
+
+    # Classic Staunton King silhouette: stepped weighted base -> tapered stem -> flared crown -> dome
+    king_prof = [
+        (0.0, 0.0),
+        (0.112, 0.0),
+        (0.115, 0.014),
+        (0.104, 0.032),
+        (0.090, 0.044),
+        (0.096, 0.056),
+        (0.082, 0.072),
+        (0.058, 0.115),
+        (0.048, 0.185),
+        (0.052, 0.228),
+        (0.078, 0.242),
+        (0.082, 0.252),
+        (0.064, 0.264),
+        (0.076, 0.305),
+        (0.086, 0.335),
+        (0.078, 0.352),
+        (0.052, 0.366),
+        (0.024, 0.374),
+        (0.0, 0.376),
+    ]
+    _create_lathe_object("Chess_King_Body", king_prof, 28, mats["chess_ivory"], parent=king_root)
+
+    # Brushed brass neck collar ring
+    collar_prof = [
+        (0.050, 0.236),
+        (0.086, 0.244),
+        (0.086, 0.254),
+        (0.050, 0.260),
+    ]
+    _create_lathe_object("Chess_King_Collar", collar_prof, 28, mats["brass"], parent=king_root)
+
+    # Brushed brass Staunton Cross finial (+) atop the crown dome
+    bm = bmesh.new()
+    # Vertical post of the cross
+    m_v = Matrix.Translation((0.0, 0.0, 0.422)) @ Matrix.Diagonal((0.025, 0.022, 0.102, 1.0))
+    bmesh.ops.create_cube(bm, size=1.0, matrix=m_v)
+    # Horizontal crossbar
+    m_h = Matrix.Translation((0.0, 0.0, 0.436)) @ Matrix.Diagonal((0.080, 0.022, 0.025, 1.0))
+    bmesh.ops.create_cube(bm, size=1.0, matrix=m_h)
+    bmesh.ops.bevel(bm, geom=list(bm.edges), offset=0.0035, segments=2, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh_cross = bpy.data.meshes.new("Chess_King_Cross")
+    bm.to_mesh(mesh_cross)
+    bm.free()
+    _set_smooth(mesh_cross)
+    mesh_cross.materials.append(mats["brass"])
+    _link_obj(bpy.data.objects.new("Chess_King_Cross", mesh_cross), parent=king_root)
+
+    return king_root
+
+
+def _build_chess_knight(
+    mats: dict[str, bpy.types.Material],
+    parent: bpy.types.Object,
+) -> bpy.types.Object:
+    """Turned Staunton pedestal + sculpted obsidian-ebony Knight head with arched mane & twin ears."""
+    knight_root = bpy.data.objects.new("Chess_Black_Knight", None)
+    _link_obj(knight_root, parent=parent)
+
+    # 1. Weighted Staunton pedestal base
+    base_prof = [
+        (0.0, 0.0),
+        (0.104, 0.0),
+        (0.107, 0.014),
+        (0.096, 0.032),
+        (0.082, 0.044),
+        (0.088, 0.056),
+        (0.074, 0.072),
+        (0.064, 0.096),
+        (0.0, 0.098),
+    ]
+    _create_lathe_object("Chess_Knight_Base", base_prof, 26, mats["ebony"], parent=knight_root)
+
+    # Brushed brass collar ring separating pedestal from sculpted horse neck
+    collar_prof = [
+        (0.062, 0.088),
+        (0.078, 0.094),
+        (0.078, 0.104),
+        (0.062, 0.109),
+    ]
+    _create_lathe_object("Chess_Knight_Collar", collar_prof, 26, mats["brass"], parent=knight_root)
+
+    # 2. Sculpted Staunton horse-head profile in XZ, thickened symmetrically along Y with tapered cheeks
+    # Facing -X (toward the King), counter-clockwise loop in XZ plane
+    profile_xz = [
+        (-0.056, 0.100),  # front chest base
+        (-0.068, 0.145),  # puffed chest curve
+        (-0.044, 0.194),  # deep throat recess (carved Staunton undercut)
+        (-0.072, 0.214),  # sharp jawline / chin
+        (-0.118, 0.208),  # lower muzzle tip
+        (-0.132, 0.232),  # blunt nose front
+        (-0.104, 0.262),  # nasal bridge
+        (-0.062, 0.292),  # forehead / brow
+        (-0.036, 0.330),  # crown / front of ears
+        (-0.006, 0.344),  # ear crest peak
+        (0.026, 0.322),   # upper mane crest
+        (0.062, 0.284),   # upper arched mane
+        (0.080, 0.232),   # mid mane swell
+        (0.076, 0.172),   # lower mane curve
+        (0.060, 0.126),   # back neck taper
+        (0.054, 0.100),   # rear neck base
+    ]
+
+    # Taper half-thickness along Y: fuller at neck/cheeks, leaner at muzzle and mane ridge
+    def half_width(x: float, z: float) -> float:
+        t_muzzle = max(0.0, (-x - 0.055) / 0.07)
+        t_mane = max(0.0, (x - 0.025) / 0.06)
+        t_top = max(0.0, (z - 0.29) / 0.06)
+        return max(0.014, 0.044 - 0.017 * t_muzzle - 0.016 * t_mane - 0.012 * t_top)
+
+    bm = bmesh.new()
+    n = len(profile_xz)
+    # 3-layer loft across Y (left flank, center slightly puffed spine, right flank) for sculptural volume
+    left_ring = [bm.verts.new(Vector((x, -half_width(x, z), z))) for x, z in profile_xz]
+    right_ring = [bm.verts.new(Vector((x, half_width(x, z), z))) for x, z in profile_xz]
+
+    # Side perimeter quads
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((left_ring[i], left_ring[j], right_ring[j], right_ring[i]))
+
+    # Sculpted cheek caps using a raised central interior vertex on each flank for natural 3D curvature
+    cx, cz = -0.008, 0.205
+    v_left_hub = bm.verts.new(Vector((cx, -0.054, cz)))
+    v_right_hub = bm.verts.new(Vector((cx, 0.054, cz)))
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((left_ring[j], left_ring[i], v_left_hub))
+        bm.faces.new((right_ring[i], right_ring[j], v_right_hub))
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    # Softly bevel the silhouette edges so specular light glides cleanly across the ebony carving
+    silhouette_edges = [
+        e for e in bm.edges
+        if (e.verts[0] not in (v_left_hub, v_right_hub)) and (e.verts[1] not in (v_left_hub, v_right_hub))
+    ]
+    bmesh.ops.bevel(bm, geom=silhouette_edges, offset=0.007, segments=2, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+    mesh_head = bpy.data.meshes.new("Chess_Knight_Head")
+    bm.to_mesh(mesh_head)
+    bm.free()
+    _set_smooth(mesh_head)
+    mesh_head.materials.append(mats["obsidian"])
+    _link_obj(bpy.data.objects.new("Chess_Knight_Head", mesh_head), parent=knight_root)
+
+    # 3. Twin sculpted pointed ears perched left & right of the crown
+    bm_e = bmesh.new()
+    for y_sign in (-1.0, 1.0):
+        m_ear = (
+            Matrix.Translation((-0.016, y_sign * 0.018, 0.342))
+            @ Euler((y_sign * math.radians(12.0), math.radians(-16.0), 0.0), "XYZ").to_matrix().to_4x4()
+            @ Matrix.Diagonal((0.018, 0.011, 0.036, 1.0))
+        )
+        bmesh.ops.create_cone(
+            bm_e,
+            cap_ends=True,
+            cap_tris=False,
+            segments=10,
+            radius1=1.0,
+            radius2=0.18,
+            depth=1.0,
+            matrix=m_ear,
+        )
+    bmesh.ops.recalc_face_normals(bm_e, faces=bm_e.faces)
+    mesh_ears = bpy.data.meshes.new("Chess_Knight_Ears")
+    bm_e.to_mesh(mesh_ears)
+    bm_e.free()
+    _set_smooth(mesh_ears)
+    mesh_ears.materials.append(mats["obsidian"])
+    _link_obj(bpy.data.objects.new("Chess_Knight_Ears", mesh_ears), parent=knight_root)
+
+    return knight_root
+
+
+def build_piece_chess(mats: dict[str, bpy.types.Material], root: bpy.types.Object) -> bpy.types.Object:
+    """Piece_Chess: Miniature 2x2 ebony/ivory inlaid plinth with Ivory Staunton King & Ebony Knight."""
+    group = bpy.data.objects.new("Piece_Chess", None)
+    group.location = (0.28, -0.50, 0.17)
+    _link_obj(group, parent=root)
+
+    # 1. Rosewood-framed miniature 2x2 inlaid chessboard plinth
+    plinth = bpy.data.objects.new("Chess_Mini_Plinth", None)
+    plinth.rotation_euler = Euler((math.radians(4.0), math.radians(-2.0), math.radians(-10.0)), "XYZ")
+    _link_obj(plinth, parent=group)
+
+    bm_frame = bmesh.new()
+    bmesh.ops.create_cube(bm_frame, size=1.0)
+    bmesh.ops.scale(bm_frame, vec=(0.52, 0.42, 0.034), verts=bm_frame.verts)
+    bmesh.ops.translate(bm_frame, vec=(0.0, 0.0, 0.017), verts=bm_frame.verts)
+    bmesh.ops.bevel(bm_frame, geom=list(bm_frame.edges), offset=0.008, segments=2, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm_frame, faces=bm_frame.faces)
+    mesh_frame = bpy.data.meshes.new("Chess_Plinth_Frame")
+    bm_frame.to_mesh(mesh_frame)
+    bm_frame.free()
+    _set_smooth(mesh_frame)
+    mesh_frame.materials.append(mats["rosewood"])
+    _link_obj(bpy.data.objects.new("Chess_Plinth_Frame", mesh_frame), parent=plinth)
+
+    # 4 crisp inlaid ebony & warm-ivory checkerboard tiles
+    tile_w, tile_d, tile_h = 0.224, 0.174, 0.010
+    for ix, x_off in enumerate((-tile_w * 0.505, tile_w * 0.505)):
+        for iy, y_off in enumerate((-tile_d * 0.505, tile_d * 0.505)):
+            is_light = (ix + iy) % 2 == 0
+            bm_sq = bmesh.new()
+            bmesh.ops.create_cube(bm_sq, size=1.0)
+            bmesh.ops.scale(bm_sq, vec=(tile_w, tile_d, tile_h), verts=bm_sq.verts)
+            bmesh.ops.translate(bm_sq, vec=(x_off, y_off, 0.036), verts=bm_sq.verts)
+            bmesh.ops.bevel(bm_sq, geom=list(bm_sq.edges), offset=0.002, segments=2, affect="EDGES", clamp_overlap=True)
+            bmesh.ops.recalc_face_normals(bm_sq, faces=bm_sq.faces)
+            sq_name = f"Chess_Plinth_Tile_{ix}_{iy}"
+            mesh_sq = bpy.data.meshes.new(sq_name)
+            bm_sq.to_mesh(mesh_sq)
+            bm_sq.free()
+            _set_smooth(mesh_sq)
+            mesh_sq.materials.append(mats["chess_ivory"] if is_light else mats["ebony"])
+            _link_obj(bpy.data.objects.new(sq_name, mesh_sq), parent=plinth)
+
+    # 2. Hero White Ivory Staunton King standing cleanly on the left-front dark square
+    king = _build_chess_king(mats, plinth)
+    king.location = (-0.125, -0.055, 0.040)
+    king.rotation_euler = Euler((math.radians(-3.0), math.radians(4.0), math.radians(16.0)), "XYZ")
+
+    # 3. Companion Black Obsidian-Ebony Staunton Knight standing on the right-back light square, clear profile
+    knight = _build_chess_knight(mats, plinth)
+    knight.location = (0.140, 0.055, 0.040)
+    knight.rotation_euler = Euler((math.radians(3.0), math.radians(-3.0), math.radians(-8.0)), "XYZ")
+
+    return group
+
+
 def build_scholar_pieces(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
-    """Assemble the 4 individually addressable game piece clusters."""
+    """Assemble the 5 individually addressable game piece clusters."""
     root = bpy.data.objects.new("Scholar_Pieces", None)
     _link_obj(root)
     build_piece_gomoku(mats, root)
     build_piece_xiangqi(mats, root)
+    build_piece_chess(mats, root)
     build_piece_doudizhu(mats, root)
     build_piece_junqi(mats, root)
     return root
@@ -1530,6 +1772,7 @@ def main() -> None:
         "ink_pool": make_pbr_material("Mat_Liquid_Ink", base_color=(0.012, 0.013, 0.015, 1.0), roughness=0.04, coat_weight=0.95, coat_roughness=0.02),
         "xiangqi_red": make_pbr_material("Mat_Xiangqi_RedFace", base_color=(1, 1, 1, 1), roughness=0.36, coat_weight=0.28, coat_roughness=0.14, image=tex_xq_red),
         "xiangqi_black": make_pbr_material("Mat_Xiangqi_BlackFace", base_color=(1, 1, 1, 1), roughness=0.32, coat_weight=0.32, coat_roughness=0.12, image=tex_xq_blk),
+        "chess_ivory": make_pbr_material("Mat_Chess_Ivory", base_color=(0.94, 0.90, 0.80, 1.0), roughness=0.24, coat_weight=0.45, coat_roughness=0.10),
         "cards": make_pbr_material("Mat_Playing_Cards", base_color=(1, 1, 1, 1), roughness=0.42, coat_weight=0.16, coat_roughness=0.18, image=tex_cards),
     }
 

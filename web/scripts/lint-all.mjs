@@ -92,6 +92,18 @@ for (const rel of requiredAssets) {
 if (totalGlbBytes > 800 * 1024) {
   errors.push(`GLB bundle budget exceeded: ${(totalGlbBytes / 1024).toFixed(1)} KB > 800 KB`);
 }
+const piecesGlbPath = join(REPO_ROOT, 'web/public/models/scholar_pieces.glb');
+if (existsSync(piecesGlbPath)) {
+  const glbBuf = readFileSync(piecesGlbPath);
+  const jsonLen = glbBuf.readUInt32LE(12);
+  const gltfJson = JSON.parse(glbBuf.subarray(20, 20 + jsonLen).toString('utf8'));
+  const nodeNames = new Set((gltfJson.nodes || []).map((n) => n.name));
+  for (const requiredNode of ['Piece_Gomoku', 'Piece_Xiangqi', 'Piece_Chess', 'Piece_Doudizhu', 'Piece_Junqi']) {
+    if (!nodeNames.has(requiredNode)) {
+      errors.push(`web/public/models/scholar_pieces.glb: missing required node \`${requiredNode}\``);
+    }
+  }
+}
 
 // 4. 3D performance & accessibility safeguards (replaces prose design constraints)
 const lobby3dSrc = readFileSync(join(WEB_ROOT, 'src/lobby3d/index.ts'), 'utf8');
@@ -129,12 +141,21 @@ if (existsSync(distIndex)) {
   }
 }
 
-// 6. Verify all local markdown links & image links in README.md and docs/games/*.md resolve to real files
-const mdFiles = [join(REPO_ROOT, 'README.md')];
+// 6. Verify all local markdown links & image links in README.md and docs/games/*.md resolve to real files,
+//    and every docs/games/*.md file is linked from README.md (no orphaned game docs).
+const readmePath = join(REPO_ROOT, 'README.md');
+const readmeTxt = existsSync(readmePath) ? readFileSync(readmePath, 'utf8') : '';
+const mdFiles = [readmePath];
 const docsGamesDir = join(REPO_ROOT, 'docs/games');
 if (existsSync(docsGamesDir)) {
   for (const f of readdirSync(docsGamesDir)) {
-    if (f.endsWith('.md')) mdFiles.push(join(docsGamesDir, f));
+    if (f.endsWith('.md')) {
+      mdFiles.push(join(docsGamesDir, f));
+      const expectedRef = `docs/games/${f}`;
+      if (!readmeTxt.includes(`(${expectedRef})`)) {
+        errors.push(`README.md: missing link to ${expectedRef}`);
+      }
+    }
   }
 }
 for (const md of mdFiles) {

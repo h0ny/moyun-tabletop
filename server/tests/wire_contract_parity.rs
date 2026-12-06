@@ -228,18 +228,12 @@ fn pascal_to_snake(name: &str) -> String {
     out
 }
 
-#[test]
-fn client_message_variants_match_typescript_union_bidirectionally() {
-    let proto_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/protocol.rs");
-    let proto_src = std::fs::read_to_string(&proto_path).expect("read protocol.rs");
-    let ts_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/src/core/types.ts");
-    let ts_src = std::fs::read_to_string(&ts_path).expect("read types.ts");
-
-    // Extract Rust enum ClientMessage variants -> snake_case
-    let enum_start = proto_src
-        .find("pub enum ClientMessage {")
-        .expect("ClientMessage enum not found");
-    let enum_rest = &proto_src[enum_start + "pub enum ClientMessage {".len()..];
+fn extract_rust_enum_variants(rust_src: &str, enum_name: &str) -> BTreeSet<String> {
+    let header = format!("pub enum {enum_name} {{");
+    let enum_start = rust_src
+        .find(&header)
+        .unwrap_or_else(|| panic!("Rust enum `{enum_name}` not found"));
+    let enum_rest = &rust_src[enum_start + header.len()..];
     let mut depth = 1usize;
     let mut enum_end = 0usize;
     for (idx, ch) in enum_rest.char_indices() {
@@ -256,38 +250,143 @@ fn client_message_variants_match_typescript_union_bidirectionally() {
         }
     }
     let enum_body = &enum_rest[..enum_end];
-    let mut rust_variants = BTreeSet::new();
+    let mut variants = BTreeSet::new();
+    let mut nested = 0usize;
     for line in enum_body.lines() {
         let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with('#') {
-            continue;
+        if nested == 0 && !trimmed.is_empty() && !trimmed.starts_with("//") && !trimmed.starts_with('#') {
+            let ident: String = trimmed
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if !ident.is_empty() && ident.chars().next().is_some_and(char::is_uppercase) {
+                variants.insert(pascal_to_snake(&ident));
+            }
         }
-        let ident: String = trimmed
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect();
-        if !ident.is_empty() && ident.chars().next().is_some_and(char::is_uppercase) {
-            rust_variants.insert(pascal_to_snake(&ident));
-        }
+        nested = nested
+            .saturating_add(line.matches('{').count())
+            .saturating_sub(line.matches('}').count());
     }
+    variants
+}
 
-    // Extract TS ClientMessage union `{ type: '...' }` tags
+fn extract_ts_tagged_union_variants(ts_src: &str, type_name: &str) -> BTreeSet<String> {
+    let header = format!("export type {type_name} =");
     let ts_start = ts_src
-        .find("export type ClientMessage =")
-        .expect("TS ClientMessage not found");
+        .find(&header)
+        .unwrap_or_else(|| panic!("TS union `{type_name}` not found"));
     let ts_rest = &ts_src[ts_start..];
     let ts_end = ts_rest.find(";\n").unwrap_or(ts_rest.len());
     let ts_block = &ts_rest[..ts_end];
-    let mut ts_variants = BTreeSet::new();
+    let mut variants = BTreeSet::new();
     for part in ts_block.split("type: '").skip(1) {
         if let Some(tag) = part.split('\'').next() {
-            ts_variants.insert(tag.to_string());
+            variants.insert(tag.to_string());
+        }
+    }
+    variants
+}
+
+fn extract_ts_string_union_variants(ts_src: &str, type_name: &str) -> BTreeSet<String> {
+    let header = format!("export type {type_name} =");
+    let ts_start = ts_src
+        .find(&header)
+        .unwrap_or_else(|| panic!("TS union `{type_name}` not found"));
+    let ts_rest = &ts_src[ts_start + header.len()..];
+    let ts_end = ts_rest.find(";\n").unwrap_or(ts_rest.len());
+    let ts_block = &ts_rest[..ts_end];
+    let mut variants = BTreeSet::new();
+    for part in ts_block.split('\'').skip(1).step_by(2) {
+        if !part.is_empty() {
+            variants.insert(part.to_string());
+        }
+    }
+    variants
+}
+
+#[test]
+fn client_and_server_message_and_game_type_variants_match_typescript_bidirectionally() {
+    let proto_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/protocol.rs");
+    let proto_src = std::fs::read_to_string(&proto_path).expect("read protocol.rs");
+    let games_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/games/mod.rs");
+    let games_src = std::fs::read_to_string(&games_path).expect("read games/mod.rs");
+    let ts_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/src/core/types.ts");
+    let ts_src = std::fs::read_to_string(&ts_path).expect("read types.ts");
+
+    assert_eq!(
+        extract_rust_enum_variants(&proto_src, "ClientMessage"),
+        extract_ts_tagged_union_variants(&ts_src, "ClientMessage"),
+        "ClientMessage wire variants drifted between server/src/protocol.rs and web/src/core/types.ts"
+    );
+
+    assert_eq!(
+        extract_rust_enum_variants(&proto_src, "ServerMessage"),
+        extract_ts_tagged_union_variants(&ts_src, "ServerMessage"),
+        "ServerMessage wire variants drifted between server/src/protocol.rs and web/src/core/types.ts"
+    );
+
+    assert_eq!(
+        extract_rust_enum_variants(&games_src, "GameType"),
+        extract_ts_string_union_variants(&ts_src, "GameType"),
+        "GameType variants drifted between server/src/games/mod.rs and web/src/core/types.ts"
+    );
+}
+
+#[test]
+fn config_env_vars_match_readme_env_table() {
+    let config_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/config.rs");
+    let config_src = std::fs::read_to_string(&config_path).expect("read config.rs");
+    let readme_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../README.md");
+    let readme_src = std::fs::read_to_string(&readme_path).expect("read README.md");
+
+    let mut code_envs = BTreeSet::new();
+    for line in config_src.lines() {
+        for needle in [
+            "std::env::var(\"",
+            "parse_u16_env(\"",
+            "parse_u64_clamped_env(\"",
+            "parse_env_bool(\"",
+        ] {
+            if let Some(idx) = line.find(needle) {
+                let rest = &line[idx + needle.len()..];
+                if let Some(end) = rest.find('"') {
+                    let var = &rest[..end];
+                    if !var.is_empty()
+                        && var
+                            .chars()
+                            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                    {
+                        code_envs.insert(var.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let env_section = readme_src
+        .split("## 环境变量说明")
+        .nth(1)
+        .expect("README.md missing `## 环境变量说明` section");
+    let env_block = env_section.split("\n## ").next().unwrap_or(env_section);
+    let mut doc_envs = BTreeSet::new();
+    for line in env_block.lines() {
+        let trimmed = line.trim();
+        if let Some(after_pipe) = trimmed.strip_prefix("| `") {
+            if let Some(var) = after_pipe.split('`').next() {
+                if !var.is_empty()
+                    && var
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                {
+                    doc_envs.insert(var.to_string());
+                }
+            }
         }
     }
 
     assert_eq!(
-        rust_variants, ts_variants,
-        "ClientMessage wire variants drifted between server/src/protocol.rs and web/src/core/types.ts"
+        code_envs, doc_envs,
+        "Environment variables drifted between server/src/config.rs and README.md `## 环境变量说明`"
     );
 }
 

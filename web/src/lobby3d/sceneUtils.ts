@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-export type PieceKey = 'gomoku' | 'xiangqi' | 'doudizhu' | 'junqi';
+export type PieceKey = 'gomoku' | 'xiangqi' | 'chess' | 'doudizhu' | 'junqi';
 
 export const PIECE_NODE_NAMES: Record<PieceKey, string> = {
   gomoku: 'Piece_Gomoku',
   xiangqi: 'Piece_Xiangqi',
+  chess: 'Piece_Chess',
   doudizhu: 'Piece_Doudizhu',
   junqi: 'Piece_Junqi',
 };
@@ -13,19 +14,20 @@ export const PIECE_NODE_NAMES: Record<PieceKey, string> = {
 export const PIECE_HIGHLIGHT_COLORS: Record<PieceKey, number> = {
   gomoku: 0x3b6e5c,
   xiangqi: 0xb5342a,
+  chess: 0xb8893a,
   doudizhu: 0xc28a2e,
   junqi: 0xc43c2f,
 };
 
 /**
- * Normalize UI gameType identifiers ('gomoku', 'xiangqi', 'doudizhu3', 'doudizhu4', 'junqi')
- * into one of the four 3D piece keys.
+ * Normalize UI gameType identifiers into one of the five 3D piece keys.
  */
 export function resolvePieceKey(gameType: string | null | undefined): PieceKey | null {
   if (!gameType) return null;
   const normalized = gameType.toLowerCase().trim();
   if (normalized === 'gomoku') return 'gomoku';
-  if (normalized === 'xiangqi' || normalized === 'chess') return 'xiangqi';
+  if (normalized === 'xiangqi') return 'xiangqi';
+  if (normalized === 'chess') return 'chess';
   if (normalized.startsWith('doudizhu')) return 'doudizhu';
   if (normalized === 'junqi' || normalized === 'junqi2') return 'junqi';
   return null;
