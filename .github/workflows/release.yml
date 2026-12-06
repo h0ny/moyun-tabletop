@@ -1,0 +1,167 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach assets to (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  resolve-tag:
+    name: Resolve Release Tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  build-web:
+    name: Build Frontend Bundle
+    needs: [resolve-tag]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-tag.outputs.tag }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm run lint
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 1
+
+  build-server:
+    name: Build (${{ matrix.platform }})
+    needs: [resolve-tag, build-web]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            bin: game-server
+            ext: tar.gz
+          - platform: macos-arm64
+            os: macos-14
+            bin: game-server
+            ext: tar.gz
+          - platform: windows-x86_64
+            os: windows-latest
+            bin: game-server.exe
+            ext: zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-tag.outputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "server -> target"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Build Rust release binary
+        working-directory: server
+        run: cargo build --release --locked
+
+      - name: Package release archive (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          TAG: ${{ needs.resolve-tag.outputs.tag }}
+          PLATFORM: ${{ matrix.platform }}
+          BIN: ${{ matrix.bin }}
+        run: |
+          STAGE="moyun-tabletop-${TAG}-${PLATFORM}"
+          mkdir -p "dist/${STAGE}/web"
+          cp "server/target/release/${BIN}" "dist/${STAGE}/${BIN}"
+          chmod +x "dist/${STAGE}/${BIN}"
+          cp -R web/dist "dist/${STAGE}/web/dist"
+          cp README.md "dist/${STAGE}/README.md"
+          tar -C dist -czf "dist/${STAGE}.tar.gz" "${STAGE}"
+
+      - name: Package release archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TAG: ${{ needs.resolve-tag.outputs.tag }}
+          PLATFORM: ${{ matrix.platform }}
+          BIN: ${{ matrix.bin }}
+        run: |
+          $stage = "moyun-tabletop-$env:TAG-$env:PLATFORM"
+          New-Item -ItemType Directory -Force -Path "dist/$stage/web" | Out-Null
+          Copy-Item "server/target/release/$env:BIN" "dist/$stage/$env:BIN"
+          Copy-Item -Recurse "web/dist" "dist/$stage/web/dist"
+          Copy-Item "README.md" "dist/$stage/README.md"
+          Compress-Archive -Path "dist/$stage" -DestinationPath "dist/$stage.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.platform }}
+          path: dist/moyun-tabletop-*.${{ matrix.ext }}
+          retention-days: 1
+
+  publish-release:
+    name: Publish GitHub Release Assets
+    needs: [resolve-tag, build-server]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bundle-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        working-directory: release-assets
+        run: sha256sum moyun-tabletop-* > SHA256SUMS.txt
+
+      - name: Upload assets to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.resolve-tag.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* --title "$TAG" --generate-notes
+          fi

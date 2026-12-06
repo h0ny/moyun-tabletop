@@ -9,7 +9,7 @@ COPY web/ ./
 RUN npm run build
 
 # Stage 2: Build single Rust release binary (SQLite + PostgreSQL rustls drivers compiled in)
-FROM rust:1.87-slim-bookworm AS server-builder
+FROM rust:1-slim-bookworm AS server-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/server
 COPY server/Cargo.toml server/Cargo.lock ./
