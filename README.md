@@ -33,7 +33,11 @@
     <td><img src="docs/screenshots/game-xiangqi.png" alt="中国象棋 2.5D 对局" /><br/><sub>中国象棋 · WXF 2018 合法落点</sub></td>
   </tr>
   <tr>
+    <td><img src="docs/screenshots/game-chess.png" alt="国际象棋 2.5D 对局" /><br/><sub>国际象棋 · FIDE 8×8 水墨棋盘</sub></td>
     <td><img src="docs/screenshots/game-doudizhu.png" alt="斗地主 2.5D 对局" /><br/><sub>斗地主 · 扇形手牌与底牌亮明</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/game-junqi2-tags.png" alt="双人军棋与右键可视化备注" /><br/><sub>双人军棋 · 山界对阵与右键暗子备注</sub></td>
     <td><img src="docs/screenshots/game-junqi-player.png" alt="四国军棋玩家视角" /><br/><sub>四国军棋 · 玩家暗棋隔离视角</sub></td>
   </tr>
 </table>
