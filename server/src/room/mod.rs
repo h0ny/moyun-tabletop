@@ -35,8 +35,10 @@ use self::ws::persist_match_record;
 pub type RoomHandle = Arc<Mutex<Room>>;
 
 const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const DEFAULT_PAUSE_GRACE: Duration = Duration::from_secs(60);
-const DEFAULT_EMPTY_ROOM_TTL: Duration = Duration::from_secs(120);
+pub const DEFAULT_PAUSE_GRACE: Duration = Duration::from_secs(180);
+pub const DEFAULT_EMPTY_ROOM_TTL: Duration = Duration::from_secs(120);
+pub const MIN_RECONNECT_GRACE_SECS: u64 = 10;
+pub const MAX_RECONNECT_GRACE_SECS: u64 = 1800;
 const TICK_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Clone)]
@@ -83,6 +85,10 @@ impl RoomManager {
             .map(|s| s.chars().take(32).collect::<String>())
             .unwrap_or_else(|| format!("{} #{}", req.game_type.display_name(), code));
         let timer = req.timer.unwrap_or_else(|| req.game_type.default_timer());
+        let pause_grace = req
+            .reconnect_grace_secs
+            .map(Duration::from_secs)
+            .unwrap_or(self.pause_grace);
 
         let room = Room::new(
             RoomConfig {
@@ -92,7 +98,7 @@ impl RoomManager {
                 game_type: req.game_type,
                 timer,
                 allow_spectators: req.allow_spectators,
-                pause_grace: self.pause_grace,
+                pause_grace,
                 empty_ttl: self.empty_ttl,
             },
             host,
@@ -297,6 +303,15 @@ async fn create_room(
         && let Err((code, msg)) = validate_timer_config(timer)
     {
         return json_error(StatusCode::BAD_REQUEST, code, msg);
+    }
+    if let Some(grace) = req.reconnect_grace_secs
+        && !(MIN_RECONNECT_GRACE_SECS..=MAX_RECONNECT_GRACE_SECS).contains(&grace)
+    {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_reconnect_grace",
+            "断线回座时间需在 10 至 1800 秒之间",
+        );
     }
     let room = rooms.create_room(user, req).await;
     (StatusCode::OK, Json(RoomResponse { room })).into_response()

@@ -6,6 +6,7 @@ import {
   fetchMe,
   formatMsClock,
   formatOutcomeReason,
+  formatReconnectGrace,
   formatTimerBadge,
   GAME_LABELS,
   GAME_SHORT_SEALS,
@@ -172,7 +173,7 @@ class RoomController {
           <span class="seal-stamp">对局暂停</span>
           <h2 id="pause-title" class="modal__title">等待重连</h2>
           <div id="pause-player" class="seat-row__tag"></div>
-          <div id="pause-clock" class="pause-card__clock">60 秒</div>
+          <div id="pause-clock" class="pause-card__clock">--:--</div>
         </div>
       </div>
 
@@ -405,6 +406,7 @@ class RoomController {
             <span class="badge badge--waiting">${ROOM_STATUS_LABELS[snap.status]}</span>
             <span class="badge badge--neutral">${GAME_LABELS[snap.game_type]}</span>
             <span class="badge badge--neutral">${ICONS.clock} ${formatTimerBadge(snap.clock.config)}</span>
+            <span class="badge badge--neutral">断线 ${formatReconnectGrace(snap.reconnect_grace_secs)}</span>
           </div>
           ${mySeat === null ? `<span class="seal-stamp seal-stamp--outline">观战中</span>` : ''}
         </div>
@@ -630,10 +632,9 @@ class RoomController {
     // Pause countdown
     if (snap.status === 'paused' && snap.pause) {
       const remMs = Math.max(0, snap.pause.remaining_ms - elapsed);
-      const secs = Math.ceil(remMs / 1000);
       const clockEl = document.getElementById('pause-clock');
       if (clockEl) {
-        clockEl.textContent = `${secs} 秒`;
+        clockEl.textContent = formatMsClock(remMs);
       }
     }
 

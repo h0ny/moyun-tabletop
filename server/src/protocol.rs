@@ -62,6 +62,7 @@ pub struct RoomSummary {
     pub spectator_count: usize,
     pub max_spectators: usize,
     pub allow_spectators: bool,
+    pub reconnect_grace_secs: u64,
     pub progress: Option<String>,
     pub timer: TimerConfig,
 }
@@ -75,6 +76,7 @@ pub struct RoomSnapshot {
     pub status: RoomStatus,
     pub host_user_id: String,
     pub allow_spectators: bool,
+    pub reconnect_grace_secs: u64,
     pub viewer: Viewer,
     pub seats: Vec<SeatInfo>,
     pub spectators: Vec<SpectatorInfo>,
@@ -176,6 +178,7 @@ pub struct CreateRoomRequest {
     pub timer: Option<TimerConfig>,
     #[serde(default = "default_allow_spectators")]
     pub allow_spectators: bool,
+    pub reconnect_grace_secs: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]

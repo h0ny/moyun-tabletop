@@ -74,6 +74,7 @@ export interface RoomSummary {
   spectator_count: number;
   max_spectators: number;
   allow_spectators: boolean;
+  reconnect_grace_secs: number;
   progress: string | null;
   timer: TimerConfig;
 }
@@ -86,6 +87,7 @@ export interface RoomSnapshot {
   status: RoomStatus;
   host_user_id: string;
   allow_spectators: boolean;
+  reconnect_grace_secs: number;
   viewer: Viewer;
   seats: SeatInfo[];
   spectators: SpectatorInfo[];
@@ -140,6 +142,7 @@ export interface CreateRoomRequest {
   game_type: GameType;
   timer?: TimerConfig | null;
   allow_spectators?: boolean;
+  reconnect_grace_secs?: number | null;
 }
 
 export type ClientMessage =

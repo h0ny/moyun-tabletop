@@ -73,6 +73,7 @@ fn rust_dtos_and_game_views_match_typescript_interfaces() {
         spectator_count: 0,
         max_spectators: 20,
         allow_spectators: true,
+        reconnect_grace_secs: 180,
         progress: Some("第 1 手".into()),
         timer: TimerConfig::default(),
     };
@@ -91,6 +92,7 @@ fn rust_dtos_and_game_views_match_typescript_interfaces() {
         status: RoomStatus::Waiting,
         host_user_id: "u1".into(),
         allow_spectators: true,
+        reconnect_grace_secs: 180,
         viewer: Viewer::Player { seat: 0 },
         seats: vec![SeatInfo {
             seat: 0,

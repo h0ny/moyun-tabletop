@@ -6,7 +6,9 @@ use futures_util::{SinkExt, StreamExt};
 use game_server::auth::load_or_create_secret_key;
 use game_server::db::{Database, DbError, MatchRecord, Storage, User};
 use game_server::games::GameType;
-use game_server::room::{build_api_app, AppState};
+use game_server::room::{
+    build_api_app, AppState, DEFAULT_EMPTY_ROOM_TTL, DEFAULT_PAUSE_GRACE,
+};
 use reqwest::header::{COOKIE, SET_COOKIE};
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
@@ -24,7 +26,7 @@ struct TestServer {
 
 impl TestServer {
     async fn spawn() -> Self {
-        Self::spawn_with_timeouts(Duration::from_secs(60), Duration::from_secs(120)).await
+        Self::spawn_with_timeouts(DEFAULT_PAUSE_GRACE, DEFAULT_EMPTY_ROOM_TTL).await
     }
 
     async fn spawn_with_timeouts(pause_grace: Duration, empty_ttl: Duration) -> Self {
@@ -850,4 +852,91 @@ async fn build_app_serves_static_files_with_index_fallback() {
         .await
         .expect("text");
     assert!(fallback.contains("Lobby"));
+}
+
+#[tokio::test]
+async fn room_reconnect_grace_defaults_to_180s_and_supports_custom_override() {
+    let server = TestServer::spawn().await;
+    let (c1, cookie1, _) = register_user(&server, "GraceHost", "pass1234").await;
+    let (c2, cookie2, _) = register_user(&server, "GraceGuest", "pass1234").await;
+
+    // 1. Default room uses 180s (3 minutes) reconnect grace.
+    let default_room: Value = c1
+        .post(server.url("/api/rooms"))
+        .json(&json!({ "game_type": GameType::Gomoku }))
+        .send()
+        .await
+        .expect("create default room")
+        .json()
+        .await
+        .expect("default json");
+    assert_eq!(default_room["room"]["reconnect_grace_secs"], 180);
+
+    // 2. Out-of-range reconnect_grace_secs is rejected with 400.
+    for invalid in [0_u64, 5, 3600] {
+        let bad = c1
+            .post(server.url("/api/rooms"))
+            .json(&json!({
+                "game_type": GameType::Gomoku,
+                "reconnect_grace_secs": invalid
+            }))
+            .send()
+            .await
+            .expect("bad grace req");
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    }
+
+    // 3. Custom per-room reconnect_grace_secs (e.g. 300s = 5 min) drives pause remaining_ms.
+    let custom_room: Value = c1
+        .post(server.url("/api/rooms"))
+        .json(&json!({
+            "game_type": GameType::Gomoku,
+            "reconnect_grace_secs": 300
+        }))
+        .send()
+        .await
+        .expect("create custom room")
+        .json()
+        .await
+        .expect("custom json");
+    assert_eq!(custom_room["room"]["reconnect_grace_secs"], 300);
+
+    let room_id = custom_room["room"]["id"].as_str().expect("id").to_string();
+    let join_resp = c2
+        .post(server.url(&format!("/api/rooms/{room_id}/join")))
+        .send()
+        .await
+        .expect("join custom room");
+    assert_eq!(join_resp.status(), StatusCode::OK);
+
+    let mut ws1 = connect_ws(&server, &format!("/ws/rooms/{room_id}"), &cookie1).await;
+    let snap1 = recv_json(&mut ws1).await;
+    assert_eq!(snap1["payload"]["reconnect_grace_secs"], 300);
+
+    let mut ws2 = connect_ws(&server, &format!("/ws/rooms/{room_id}"), &cookie2).await;
+    let _ = recv_json(&mut ws2).await;
+
+    send_json(&mut ws2, json!({ "type": "ready", "payload": { "ready": true } })).await;
+    let _ = recv_until(&mut ws1, |v| {
+        v["type"] == "snapshot" && v["payload"]["seats"][1]["ready"] == true
+    })
+    .await;
+
+    send_json(&mut ws1, json!({ "type": "start" })).await;
+    let _ = recv_until(&mut ws1, |v| {
+        v["type"] == "snapshot" && v["payload"]["status"] == "playing"
+    })
+    .await;
+
+    // Disconnect guest -> pause remaining_ms reflects ~300_000ms (> 290_000ms).
+    drop(ws2);
+    let paused = recv_until(&mut ws1, |v| {
+        v["type"] == "snapshot" && v["payload"]["status"] == "paused"
+    })
+    .await;
+    let rem_ms = paused["payload"]["pause"]["remaining_ms"].as_u64().unwrap_or(0);
+    assert!(
+        rem_ms > 290_000 && rem_ms <= 300_000,
+        "expected pause remaining_ms near 300s, got {rem_ms}"
+    );
 }

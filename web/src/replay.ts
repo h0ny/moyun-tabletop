@@ -292,6 +292,7 @@ export class ReplayController {
       status: isLast ? 'finished' : 'playing',
       host_user_id: detail.players[0]?.user_id || '',
       allow_spectators: true,
+      reconnect_grace_secs: 180,
       viewer: { kind: 'spectator' },
       seats: detail.players.map((p) => ({
         seat: p.seat,

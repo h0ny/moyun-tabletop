@@ -1,10 +1,11 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::PathBuf;
+use std::time::Duration;
 
 use game_server::auth::load_or_create_secret_key;
 use game_server::config::AppConfig;
 use game_server::db::{Database, Storage};
-use game_server::room::{build_app, AppState};
+use game_server::room::{build_app, AppState, DEFAULT_EMPTY_ROOM_TTL};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -23,7 +24,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     db.health_check().await?;
     let cookie_key = load_or_create_secret_key(&config.data_dir)?;
 
-    let state = AppState::new(db.clone(), cookie_key);
+    let state = AppState::with_room_timeouts(
+        db.clone(),
+        cookie_key,
+        Duration::from_secs(config.reconnect_grace_secs),
+        DEFAULT_EMPTY_ROOM_TTL,
+    );
     let app = build_app(state, &web_dist_dir);
 
     let listener = tokio::net::TcpListener::bind(config.bind_addr).await?;

@@ -3,7 +3,7 @@
   <p><strong>局域网私密水墨棋牌平台</strong> · 单二进制 Rust 服务端 + Blender 3D 大厅 + 2.5D 水墨牌桌</p>
 </div>
 
-无需公网、无需订阅、不依赖第三方平台。一台主机启动单个 Rust 二进制（或 Docker 容器），局域网内好友用浏览器打开即可注册入座、实时观战、断线 60 秒自动暂停与刷新回座。
+无需公网、无需订阅、不依赖第三方平台。一台主机启动单个 Rust 二进制（或 Docker 容器），局域网内好友用浏览器打开即可注册入座、实时观战、断线暂停保护（默认 3 分钟，建房可调）与刷新回座。
 
 ![墨韵棋社 3D 水墨大厅与实时房间进度](docs/screenshots/lobby-3d.png)
 
@@ -13,7 +13,7 @@
 - **严格的多视角隐藏信息隔离**：支持建房开启/关闭观战；观战者实时接收走子、战况、手牌剩余张数与倒计时，暗子与未公开手牌由服务端 `Game::view(Viewer)` 物理裁剪，绝不下发给对手或观战者。
 - **SQLite 开箱即用，PostgreSQL 无缝切换**：默认内置零配置 SQLite（WAL 模式，`data/game.db`）；只需设置 `DATABASE_URL=postgres://...` 即自动切换 PostgreSQL 与对应迁移脚本，无需改代码或重编译。
 - **Blender 3D 大厅 + 2.5D 水墨牌桌**：Blender 5.3 程序化建模导出轻量化 GLB（合计 449 KB），Three.js 渲染悬浮宣纸画卷与墨韵粒子；牌桌采用高可读性 SVG + CSS 2.5D + GSAP 动效，兼顾桌面与移动端帧率。
-- **断线保护与统一计时**：对局中掉线自动暂停 60 秒并保留座位，刷新页面凭 `httpOnly` 签名 Cookie 直接归位；所有游戏均支持房主自定义步时、包干或加秒。
+- **断线保护与统一计时**：对局中掉线自动暂停并保留座位（默认 3 分钟，建房可配置 1–15 分钟，也支持服务端环境变量调整），刷新页面凭 `httpOnly` 签名 Cookie 直接归位；所有游戏均支持房主自定义步时、包干或加秒。
 
 ## 支持游戏与详细规则文档
 
@@ -101,6 +101,7 @@ docker compose --profile postgres down
 | `DATA_DIR` | `data` | 存放 SQLite 数据库与 `secret.key` |
 | `DATABASE_URL` | `sqlite://data/game.db?mode=rwc` | 改为 `postgres://...` 即自动切换 PostgreSQL 与对应迁移 |
 | `WEB_DIST_DIR` | `web/dist` | 静态前端构建目录 |
+| `RECONNECT_GRACE_SECS` | `180` | 断线回座默认暂停秒数（10–1800，建房时可单独覆盖） |
 
 ## 测试与静态检查（并行加速）
 

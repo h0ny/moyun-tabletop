@@ -55,6 +55,16 @@ const TIMER_PRESETS: Array<{ value: TimerPreset; label: string; meta?: string }>
   { value: 'custom', label: '自定义' },
 ];
 
+type GracePreset = '60' | '180' | '300' | '600' | '900';
+
+const RECONNECT_GRACE_OPTIONS: Array<{ value: GracePreset; label: string; meta?: string }> = [
+  { value: '60', label: '1 分钟' },
+  { value: '180', label: '3 分钟', meta: '默认' },
+  { value: '300', label: '5 分钟' },
+  { value: '600', label: '10 分钟' },
+  { value: '900', label: '15 分钟' },
+];
+
 const GAME_PROOF_SPECS: Array<{
   type: GameType;
   title: string;
@@ -103,6 +113,7 @@ let refreshTimer: number | null = null;
 let hasAnimatedInitialRooms = false;
 let gameDropdown: InkDropdown<GameType> | null = null;
 let timerDropdown: InkDropdown<TimerPreset> | null = null;
+let graceDropdown: InkDropdown<GracePreset> | null = null;
 
 function loadInitial3DPreference(): boolean {
   try {
@@ -380,6 +391,10 @@ function renderShell(): void {
             </div>
           </div>
           <div class="field">
+            <label class="field__label" for="create-grace-dropdown">断线回座</label>
+            <div id="create-grace-mount"></div>
+          </div>
+          <div class="field">
             <label class="field__label" for="create-room-name">房间名</label>
             <input id="create-room-name" name="roomName" class="input" type="text" maxlength="28" placeholder="留空自动命名" />
           </div>
@@ -406,10 +421,12 @@ function renderShell(): void {
 function mountCreateRoomDropdowns(): void {
   const gameMount = document.getElementById('create-game-mount');
   const timerMount = document.getElementById('create-timer-mount');
+  const graceMount = document.getElementById('create-grace-mount');
   const customFields = document.getElementById('custom-timer-fields');
 
   gameDropdown?.dispose();
   timerDropdown?.dispose();
+  graceDropdown?.dispose();
 
   gameDropdown = new InkDropdown<GameType>({
     id: 'create-game-dropdown',
@@ -436,8 +453,19 @@ function mountCreateRoomDropdowns(): void {
     },
   });
 
+  graceDropdown = new InkDropdown<GracePreset>({
+    id: 'create-grace-dropdown',
+    ariaLabel: '选择断线回座时间',
+    options: RECONNECT_GRACE_OPTIONS,
+    value: '180',
+    onChange: () => {
+      // value read on submit
+    },
+  });
+
   gameMount?.replaceChildren(gameDropdown.element);
   timerMount?.replaceChildren(timerDropdown.element);
+  graceMount?.replaceChildren(graceDropdown.element);
 }
 
 function bindEvents(): void {
@@ -612,11 +640,13 @@ function bindEvents(): void {
       const timer = buildTimerConfig(preset, gameType, form);
       const allowSpectators =
         (form.elements.namedItem('allowSpectators') as HTMLInputElement | null)?.checked ?? true;
+      const reconnectGraceSecs = Number(graceDropdown?.getValue() ?? '180');
       const room = await createRoom({
         game_type: gameType,
         name: roomName || null,
         timer,
         allow_spectators: allowSpectators,
+        reconnect_grace_secs: reconnectGraceSecs,
       });
       closeCreateModal();
       await navigateToRoom(room.id, false);
@@ -1045,6 +1075,7 @@ async function bootstrap(): Promise<void> {
     state.lobby3d?.dispose();
     gameDropdown?.dispose();
     timerDropdown?.dispose();
+    graceDropdown?.dispose();
   });
 }
 

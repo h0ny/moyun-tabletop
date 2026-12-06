@@ -140,6 +140,7 @@ impl Room {
             spectator_count: self.spectators.len(),
             max_spectators: MAX_SPECTATORS,
             allow_spectators: self.allow_spectators,
+            reconnect_grace_secs: self.pause_grace.as_secs(),
             progress: self.game.as_ref().map(GameEngine::progress_label),
             timer: self.clock.snapshot().config,
         }
@@ -967,6 +968,7 @@ impl Room {
             status: self.status,
             host_user_id: self.host_user_id.clone(),
             allow_spectators: self.allow_spectators,
+            reconnect_grace_secs: self.pause_grace.as_secs(),
             viewer,
             seats: self.seats.clone(),
             spectators: self.spectators.clone(),

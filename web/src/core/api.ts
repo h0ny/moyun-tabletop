@@ -199,6 +199,14 @@ export function formatOutcomeReason(reason: string): string {
   return reason;
 }
 
+export function formatReconnectGrace(secs: number | null | undefined): string {
+  const s = secs ?? 180;
+  if (s >= 60 && s % 60 === 0) {
+    return `${s / 60} 分钟`;
+  }
+  return `${s} 秒`;
+}
+
 export function formatMsClock(ms: number | null | undefined): string {
   if (ms == null || ms < 0) return '--:--';
   const totalSecs = Math.ceil(ms / 1000);
