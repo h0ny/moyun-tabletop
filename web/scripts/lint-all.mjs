@@ -170,6 +170,16 @@ for (const md of mdFiles) {
       errors.push(`${toPosixRel(md)}: broken local reference -> ${link}`);
     }
   }
+  // Prevent CommonMark/GFM CJK bold delimiter breakage (e.g. `**foo（bar）**是`)
+  txt.split('\n').forEach((line, idx) => {
+    if (/[））」》】？：！]\*\*[^\s，。、：；！？））」》】.,:;!?)\]]/.test(line)) {
+      errors.push(`${toPosixRel(md)}:${idx + 1}: CJK punctuation before closing ** followed by word breaks GFM bold rendering`);
+    }
+  });
+  // Every docs/games/*.md must keep at least one clickable https:// authoritative rule link
+  if (toPosixRel(md).startsWith('docs/games/') && !/权威依据[\s\S]{0,400}https:\/\//.test(txt)) {
+    errors.push(`${toPosixRel(md)}: missing clickable https:// hyperlink in 权威依据`);
+  }
 }
 
 // 7. SEO & AI-SEO (AgentReady AR-FIND-01 / AR-READ-01) guardrails

@@ -4,7 +4,7 @@
   <p><strong>免费开源的局域网自托管水墨棋牌平台</strong> · 单二进制 Rust 服务端 + Blender 3D 大厅 + 2.5D 水墨牌桌</p>
 </div>
 
-**墨韵棋社（Moyun Tabletop）**是一款免费开源、专为局域网与私密自托管打造的多人棋牌平台，无需公网、无需订阅、不依赖第三方平台。一台主机启动单个 Rust 二进制（支持 [预编译发行包](https://github.com/h0ny/moyun-tabletop/releases) 或 Docker 容器），局域网内好友用浏览器打开即可注册入座、实时观战、断线暂停保护（默认 3 分钟，建房可调）与 2.5D 全步骤复盘。
+**墨韵棋社**（Moyun Tabletop）是一款免费开源、专为局域网与私密自托管打造的多人棋牌平台，无需公网、无需订阅、不依赖第三方平台。一台主机启动单个 Rust 二进制（支持 [预编译发行包](https://github.com/h0ny/moyun-tabletop/releases) 或 Docker 容器），局域网内好友用浏览器打开即可注册入座、实时观战、断线暂停保护（默认 3 分钟，建房可调）与 2.5D 全步骤复盘。
 
 ![墨韵棋社 3D 水墨大厅与实时房间进度](docs/screenshots/lobby-3d.png)
 
@@ -22,11 +22,11 @@
 
 | 游戏 | 人数 | 权威规则基准 | 详细文档与截图 |
 |---|---|---|---|
-| **五子棋** | 2 人 | 《中国五子棋竞赛规则（2025 版）》自由规则 | [docs/games/gomoku.md](docs/games/gomoku.md) |
-| **中国象棋** | 2 人 | 《世界象棋规则（WXF 2018）》完整棋例 | [docs/games/xiangqi.md](docs/games/xiangqi.md) |
-| **国际象棋** | 2 人 | FIDE 标准规则（含易位、过路兵、升变、逼和与三次重复） | [docs/games/chess.md](docs/games/chess.md) |
-| **三人 / 四人斗地主** | 3 人 / 4 人 | 2016 竞技二打一国标 / 腾讯 QQ 两副牌 `rule90` | [docs/games/doudizhu.md](docs/games/doudizhu.md) |
-| **双人 / 四国军棋** | 2 人 / 4 人 | 60 点 1v1 暗棋 / 129 点 2v2 暗棋（支持右键敌子可视化备注） | [docs/games/junqi.md](docs/games/junqi.md) |
+| **五子棋** | 2 人 | [《中国五子棋竞赛规则（2025 版）》](https://www.sport.gov.cn/qpzx/n27319064/n27319033/c29229339/content.html) 自由规则 | [docs/games/gomoku.md](docs/games/gomoku.md) |
+| **中国象棋** | 2 人 | [《世界象棋规则（WXF 2018）》](https://www.wxf-xiangqi.org/images/wxf-rules/2018_World_Xiangqi_Rules_Chinese_2018.pdf) 完整棋例 | [docs/games/xiangqi.md](docs/games/xiangqi.md) |
+| **国际象棋** | 2 人 | [FIDE Laws of Chess（国际棋联标准规则）](https://handbook.fide.com/chapter/E012023) | [docs/games/chess.md](docs/games/chess.md) |
+| **三人 / 四人斗地主** | 3 人 / 4 人 | [2016 竞技二打一国标](https://www.sport.gov.cn/n20001280/n20067662/n20067613/c22917445/content.html) / [腾讯 QQ 两副牌 rule90](https://minigameimg.qq.com/help/rule90.html) | [docs/games/doudizhu.md](docs/games/doudizhu.md) |
+| **双人 / 四国军棋** | 2 人 / 4 人 | [腾讯 QQ《四国军棋》规则](https://game.qq.com/help/rule3.html)（60 点 1v1 / 129 点 2v2 暗棋） | [docs/games/junqi.md](docs/games/junqi.md) |
 
 <table>
   <tr>

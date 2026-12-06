@@ -1,6 +1,6 @@
 # 五子棋（Gomoku）规则与对局说明
 
-> 权威依据：国家体育总局棋牌运动管理中心《中国五子棋竞赛规则（2025 年版）》自由规则（无禁手）
+> 权威依据：国家体育总局棋牌运动管理中心《[中国五子棋竞赛规则（2025 年版）](https://www.sport.gov.cn/qpzx/n27319064/n27319033/c29229339/content.html)》（[官方 PDF 全文](https://www.sport.gov.cn/qpzx/n27319064/n27319033/c29229339/part/29229549.pdf)）自由规则（无禁手）· 国际对照：[RIF Gomoku 规则](https://gomoku.renju.net/gomokurules/)
 
 ![五子棋 2.5D 水墨棋盘对局截图](../screenshots/game-gomoku.png)
 

@@ -1,8 +1,8 @@
 # 斗地主（三人国标 & 四人两副牌）规则与对局说明
 
 > 权威依据：
-> - 三人斗地主：国家体育总局《竞技二打一扑克竞赛规则（2016）》
-> - 四人斗地主：腾讯 QQ 游戏《四人斗地主(两副牌)》（rule90 + rule210）
+> - 三人斗地主：国家体育总局《[竞技二打一扑克竞赛规则（2016）官方发布](https://www.sport.gov.cn/n20001280/n20067662/n20067613/c22917445/content.html)》· [官方规则文档存档](https://web.archive.org/web/20241118105056/https://www.sport.gov.cn/qpzx/n5384/c726699/part/412005.doc)
+> - 四人斗地主：腾讯 QQ 游戏《[四人斗地主（两副牌）rule90 官方规则](https://minigameimg.qq.com/help/rule90.html)》· [rule210 规则](https://minigameimg.qq.com/help/rule210.html) · [产品页](https://qqgame.qq.com/game/90.shtml)
 
 ![斗地主 2.5D 扇形手牌对局截图](../screenshots/game-doudizhu.png)
 

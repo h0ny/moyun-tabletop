@@ -1,6 +1,6 @@
 # 中国象棋（Xiangqi · WXF 2018）规则与对局说明
 
-> 权威依据：世界象棋联合会《世界象棋规则（WXF 2018）》完整棋例实现
+> 权威依据：世界象棋联合会《[世界象棋规则（WXF 2018）中文官方 PDF](https://www.wxf-xiangqi.org/images/wxf-rules/2018_World_Xiangqi_Rules_Chinese_2018.pdf)》· [英文官方 PDF](https://www.wxf-xiangqi.org/images/wxf-rules/2018_World_XiangQi_Rules_English2018.pdf) · [WXF 官方规则页](https://www.wxf-xiangqi.org/index.php?option=com_content&view=article&id=269&Itemid=291&lang=en)
 
 ![中国象棋 2.5D 水墨牌桌对局截图](../screenshots/game-xiangqi.png)
 

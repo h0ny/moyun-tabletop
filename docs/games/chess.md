@@ -1,6 +1,6 @@
 # 国际象棋（Chess）规则与对局说明
 
-> 权威依据：国际棋联（FIDE）标准竞赛规则
+> 权威依据：国际棋联（FIDE）《[FIDE Laws of Chess（现行竞赛规则）](https://handbook.fide.com/chapter/E012023)》· [FIDE Handbook](https://handbook.fide.com/)
 
 ![国际象棋 2.5D 水墨棋盘对局截图](../screenshots/game-chess.png)
 

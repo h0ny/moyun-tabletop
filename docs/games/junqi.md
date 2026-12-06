@@ -1,6 +1,6 @@
 # 军棋（四国 2v2 & 双人 1v1 暗棋）规则与多视角说明
 
-> 权威依据：腾讯 QQ 游戏《四国军棋》（129 点 2v2 暗棋）与经典中国陆战棋《双人军棋》（60 点 1v1 暗棋）
+> 权威依据：腾讯 QQ 游戏《[四国军棋官方规则](https://game.qq.com/help/rule3.html)》（[大厅镜像 rule87](https://minigame.qq.com/plat/hallhelp/rule/rule87.html) · [天天军棋 25 子基本规则](https://qipai.qq.com/webplat/info/news_version3/15040/23583/23662/23699/23715/m14893/201607/491398.shtml)）与经典中国陆战棋 60 点 1v1 暗棋规则
 
 ## 玩家视角 vs 观战视角实景对比
 
