@@ -19,6 +19,7 @@ import {
   ROOM_STATUS_LABELS,
   spectateRoom,
 } from './core/api';
+import { escapeHtml } from './core/html';
 import type { GameType, RoomSummary, TimerConfig, UserPublic } from './core/types';
 import type { Lobby3DController } from './lobby3d/index';
 import { InkDropdown } from './ui/dropdown';
@@ -89,7 +90,8 @@ type PendingAction =
   | { kind: 'create'; gameType?: GameType }
   | { kind: 'join'; room: RoomSummary }
   | { kind: 'spectate'; room: RoomSummary }
-  | { kind: 'join_code'; code: string };
+  | { kind: 'join_code'; code: string }
+  | { kind: 'history' };
 
 const state: {
   user: UserPublic | null;
@@ -138,14 +140,6 @@ function save3DPreference(enabled: boolean): void {
   } catch {
     // ignore
   }
-}
-
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function buildTimerConfig(preset: TimerPreset, gameType: GameType, form: HTMLFormElement): TimerConfig {
@@ -531,6 +525,11 @@ function bindEvents(): void {
 
   const historyBackdrop = document.getElementById('history-modal-backdrop');
   document.getElementById('btn-open-history')?.addEventListener('click', () => {
+    if (!state.user) {
+      state.pendingAction = { kind: 'history' };
+      openAuthModal('login');
+      return;
+    }
     void openHistoryModal();
   });
   document.getElementById('btn-close-history')?.addEventListener('click', () => {
@@ -606,7 +605,7 @@ function bindEvents(): void {
           : await loginUser(username, password);
       closeAuthModal();
       renderHeaderAuthAndControls();
-      renderRooms();
+      void refreshRooms(false);
       showToast(state.authMode === 'register' ? `注册成功，欢迎 ${state.user.username}` : `欢迎回来，${state.user.username}`, 'success');
       const next = state.pendingAction;
       state.pendingAction = null;
@@ -806,6 +805,7 @@ function renderHeaderAuthAndControls(): void {
       try {
         await logoutUser();
         state.user = null;
+        state.rooms = [];
         renderHeaderAuthAndControls();
         renderRooms();
         showToast('已退出登录', 'info');
@@ -852,9 +852,28 @@ function renderRooms(): void {
   lastRenderedRoomsSignature = signature;
 
   if (countBadge) {
-    const seatedCount = filtered.reduce((acc, r) => acc + r.player_count, 0);
-    countBadge.textContent =
-      seatedCount > 0 ? `${filtered.length} 个房间 · ${seatedCount} 人在座` : `${filtered.length} 个房间`;
+    if (!state.user) {
+      countBadge.textContent = '需登录';
+    } else {
+      const seatedCount = filtered.reduce((acc, r) => acc + r.player_count, 0);
+      countBadge.textContent =
+        seatedCount > 0 ? `${filtered.length} 个房间 · ${seatedCount} 人在座` : `${filtered.length} 个房间`;
+    }
+  }
+
+  if (!state.user) {
+    container.innerHTML = `
+      <div class="empty-panel">
+        <p class="empty-panel__title">登录后即可浏览并加入房间</p>
+        <div style="display:flex;gap:10px;justify-content:center;margin-top:12px;">
+          <button type="button" class="btn btn--secondary btn--sm" id="btn-empty-login">登录</button>
+          <button type="button" class="btn btn--primary btn--sm" id="btn-empty-register">注册</button>
+        </div>
+      </div>
+    `;
+    document.getElementById('btn-empty-login')?.addEventListener('click', () => openAuthModal('login'));
+    document.getElementById('btn-empty-register')?.addEventListener('click', () => openAuthModal('register'));
+    return;
   }
 
   if (state.loadingRooms) {
@@ -966,6 +985,9 @@ async function runPendingAction(action: PendingAction): Promise<void> {
     case 'join_code':
       await handleJoinByCode(action.code);
       break;
+    case 'history':
+      await openHistoryModal();
+      break;
   }
 }
 
@@ -1029,6 +1051,15 @@ async function handleSpectateRoom(room: RoomSummary): Promise<void> {
 }
 
 async function refreshRooms(showFeedback = false): Promise<void> {
+  if (!state.user) {
+    state.rooms = [];
+    state.loadingRooms = false;
+    renderRooms();
+    if (showFeedback) {
+      showToast('请先登录后查看房间列表', 'info');
+    }
+    return;
+  }
   try {
     state.rooms = await listRooms();
     state.loadingRooms = false;
@@ -1045,15 +1076,17 @@ async function refreshRooms(showFeedback = false): Promise<void> {
 async function bootstrap(): Promise<void> {
   renderShell();
 
-  // Restore auth session, room list, and live server health in parallel
-  const [meResult, , healthResult] = await Promise.allSettled([
+  // Restore auth session and live server health in parallel before loading gated room list
+  const [meResult, healthResult] = await Promise.allSettled([
     fetchMe(),
-    refreshRooms(false),
     fetchHealth(),
   ]);
-  if (meResult.status === 'fulfilled') {
+  if (meResult.status === 'fulfilled' && meResult.value !== null) {
     state.user = meResult.value;
     renderHeaderAuthAndControls();
+    await refreshRooms(false);
+  } else {
+    state.loadingRooms = false;
     renderRooms();
   }
   if (healthResult.status === 'fulfilled' && healthResult.value.ok) {
@@ -1071,7 +1104,7 @@ async function bootstrap(): Promise<void> {
   }, 60);
 
   refreshTimer = window.setInterval(() => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'visible' && state.user) {
       void refreshRooms(false);
     }
   }, 5000);

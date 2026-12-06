@@ -10,6 +10,14 @@ pub struct AppConfig {
     pub data_dir: PathBuf,
     pub web_dist_dir: PathBuf,
     pub reconnect_grace_secs: u64,
+    pub cookie_secure: bool,
+    pub trust_proxy: bool,
+}
+
+fn parse_env_bool(name: &str) -> bool {
+    std::env::var(name)
+        .ok()
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
 }
 
 impl AppConfig {
@@ -39,12 +47,17 @@ impl AppConfig {
             .map(|v: u64| v.clamp(10, 1800))
             .unwrap_or(DEFAULT_RECONNECT_GRACE_SECS);
 
+        let cookie_secure = parse_env_bool("COOKIE_SECURE");
+        let trust_proxy = parse_env_bool("TRUST_PROXY");
+
         Self {
             bind_addr,
             database_url,
             data_dir,
             web_dist_dir,
             reconnect_grace_secs,
+            cookie_secure,
+            trust_proxy,
         }
     }
 }

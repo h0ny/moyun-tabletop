@@ -16,6 +16,14 @@ use crate::protocol::{
 use super::clock::RoomClock;
 
 pub const MAX_SPECTATORS: usize = 20;
+pub const MAX_REPLAY_STEPS: usize = 2000;
+
+#[derive(Debug, Clone)]
+pub struct PersistedMatch {
+    pub record: MatchRecord,
+    pub allow_spectators: bool,
+    pub step_count: usize,
+}
 
 #[derive(Debug)]
 pub struct ClientConn {
@@ -23,7 +31,7 @@ pub struct ClientConn {
     pub user_id: String,
     pub username: String,
     pub viewer: Viewer,
-    pub tx: mpsc::UnboundedSender<ServerMessage>,
+    pub tx: mpsc::Sender<ServerMessage>,
 }
 
 pub struct Room {
@@ -156,6 +164,12 @@ impl Room {
         self.spectators.iter().any(|s| s.user_id == user_id)
     }
 
+    pub fn is_participant(&self, user_id: &str) -> bool {
+        self.seat_of_user(user_id).is_some()
+            || self.is_spectator(user_id)
+            || self.host_user_id == user_id
+    }
+
     pub fn is_empty(&self) -> bool {
         self.seats.iter().all(|s| s.user_id.is_none())
     }
@@ -238,7 +252,7 @@ impl Room {
         &mut self,
         user: &UserPublic,
         prefer_spectate: bool,
-        tx: mpsc::UnboundedSender<ServerMessage>,
+        tx: mpsc::Sender<ServerMessage>,
     ) -> Result<(u64, Viewer), (&'static str, &'static str)> {
         let viewer = if let Some(seat) = self.seat_of_user(&user.id) {
             self.seats[seat].connected = true;
@@ -348,6 +362,49 @@ impl Room {
         }
 
         self.seats[seat].ready = ready;
+        self.broadcast_snapshot();
+    }
+
+    pub fn handle_kick(&mut self, conn_id: u64, target_seat: Seat) {
+        let Some(caller_seat) = self.require_seated_player(conn_id) else {
+            return;
+        };
+
+        if self.status != RoomStatus::Waiting {
+            self.send_error(conn_id, "invalid_state", "对局进行中不可踢人");
+            return;
+        }
+
+        if self.seats[caller_seat].user_id.as_deref() != Some(self.host_user_id.as_str()) {
+            self.send_error(conn_id, "not_host", "只有房主可以请离玩家");
+            return;
+        }
+
+        if target_seat >= self.seats.len() || target_seat == caller_seat {
+            self.send_error(conn_id, "invalid_seat", "无法请离该座位");
+            return;
+        }
+
+        let Some(target_uid) = self.seats[target_seat].user_id.clone() else {
+            self.send_error(conn_id, "seat_empty", "该座位为空");
+            return;
+        };
+
+        self.vacate_seat(target_seat);
+        for conn in self.connections.values() {
+            if conn.user_id == target_uid {
+                let _ = conn.tx.try_send(ServerMessage::Error {
+                    payload: ErrorPayload {
+                        code: "kicked".to_string(),
+                        message: "已被房主请离房间".to_string(),
+                    },
+                });
+            }
+        }
+        self.connections.retain(|_, c| c.user_id != target_uid);
+        if self.connections.is_empty() {
+            self.all_disconnected_since = Some(Instant::now());
+        }
         self.broadcast_snapshot();
     }
 
@@ -485,7 +542,7 @@ impl Room {
         self.broadcast_snapshot();
     }
 
-    pub fn handle_action(&mut self, conn_id: u64, payload: Value) -> Option<MatchRecord> {
+    pub fn handle_action(&mut self, conn_id: u64, payload: Value) -> Option<PersistedMatch> {
         let seat = self.require_seated_player(conn_id)?;
 
         if self.status == RoomStatus::Paused {
@@ -568,8 +625,8 @@ impl Room {
     }
 
     /// Handles an explicit `leave` message from a player or spectator.
-    /// Returns `(should_close_conn, optional_match_record)`.
-    pub fn handle_leave(&mut self, conn_id: u64) -> (bool, Option<MatchRecord>) {
+    /// Returns `(should_close_conn, optional_persisted_match)`.
+    pub fn handle_leave(&mut self, conn_id: u64) -> (bool, Option<PersistedMatch>) {
         let Some(conn) = self.connections.get(&conn_id) else {
             return (true, None);
         };
@@ -578,6 +635,9 @@ impl Room {
         let Some(seat) = self.seat_of_user(&user_id) else {
             self.spectators.retain(|s| s.user_id != user_id);
             self.connections.remove(&conn_id);
+            if self.connections.is_empty() {
+                self.all_disconnected_since = Some(Instant::now());
+            }
             self.broadcast_snapshot();
             return (true, None);
         };
@@ -587,19 +647,25 @@ impl Room {
         if matches!(self.status, RoomStatus::Playing | RoomStatus::Paused) {
             self.vacate_seat(seat);
             self.connections.retain(|_, c| c.user_id != user_id);
+            if self.connections.is_empty() {
+                self.all_disconnected_since = Some(Instant::now());
+            }
             let record = self.apply_disconnect_timeout_for_seat(seat, Some(players_before));
             return (true, record);
         }
 
         self.vacate_seat(seat);
         self.connections.retain(|_, c| c.user_id != user_id);
+        if self.connections.is_empty() {
+            self.all_disconnected_since = Some(Instant::now());
+        }
         self.broadcast_snapshot();
         (true, None)
     }
 
     /// Called periodically by the room ticker (every 500ms).
-    /// Returns any newly persisted `MatchRecord`s and whether the room should be destroyed.
-    pub fn on_tick(&mut self) -> (Vec<MatchRecord>, bool) {
+    /// Returns any newly persisted `PersistedMatch`es and whether the room should be destroyed.
+    pub fn on_tick(&mut self) -> (Vec<PersistedMatch>, bool) {
         if self.should_destroy() {
             return (Vec::new(), true);
         }
@@ -657,7 +723,7 @@ impl Room {
         (records, false)
     }
 
-    fn apply_turn_timeout(&mut self, seat: Seat) -> Option<MatchRecord> {
+    fn apply_turn_timeout(&mut self, seat: Seat) -> Option<PersistedMatch> {
         let engine = self.game.as_mut()?;
         let events = match engine.on_timeout(seat) {
             Ok(events) => events,
@@ -693,7 +759,7 @@ impl Room {
         &mut self,
         seat: Seat,
         players_override: Option<String>,
-    ) -> Option<MatchRecord> {
+    ) -> Option<PersistedMatch> {
         self.disconnect_deadlines.remove(&seat);
         self.forfeited_seats.insert(seat);
 
@@ -771,7 +837,7 @@ impl Room {
         &mut self,
         outcome: GameOutcome,
         events: Vec<GameEvent>,
-    ) -> Option<MatchRecord> {
+    ) -> Option<PersistedMatch> {
         if outcome.voided {
             let mut notice_events = events;
             if !notice_events.iter().any(|e| e.kind == "match_voided") {
@@ -797,9 +863,10 @@ impl Room {
         outcome: GameOutcome,
         events: Vec<GameEvent>,
         players_json: String,
-    ) -> Option<MatchRecord> {
+    ) -> Option<PersistedMatch> {
         let roster_json = self.match_roster_json.take().unwrap_or(players_json);
         let outcome_json = serde_json::to_string(&outcome).unwrap_or_else(|_| "{}".to_string());
+        let step_count = self.replay_steps.len();
         let steps_json =
             serde_json::to_string(&self.replay_steps).unwrap_or_else(|_| "[]".to_string());
         let match_id = Uuid::new_v4().to_string();
@@ -824,10 +891,20 @@ impl Room {
         }
 
         self.broadcast_event(events);
-        Some(record)
+        Some(PersistedMatch {
+            record,
+            allow_spectators: self.allow_spectators,
+            step_count,
+        })
     }
 
     fn reset_to_waiting(&mut self) {
+        let forfeited: Vec<Seat> = self.forfeited_seats.iter().copied().collect();
+        for seat in forfeited {
+            if seat < self.seats.len() && self.seats[seat].user_id.is_some() {
+                self.vacate_seat(seat);
+            }
+        }
         self.status = RoomStatus::Waiting;
         self.game = None;
         self.outcome = None;
@@ -856,6 +933,9 @@ impl Room {
         events: &[GameEvent],
         view: Value,
     ) {
+        if self.replay_steps.len() >= MAX_REPLAY_STEPS {
+            return;
+        }
         let step = self.replay_steps.len() as u32;
         let elapsed_ms = self
             .match_started_at
@@ -983,7 +1063,7 @@ impl Room {
 
     pub fn send_error(&self, conn_id: u64, code: &str, message: &str) {
         if let Some(conn) = self.connections.get(&conn_id) {
-            let _ = conn.tx.send(ServerMessage::Error {
+            let _ = conn.tx.try_send(ServerMessage::Error {
                 payload: ErrorPayload {
                     code: code.to_string(),
                     message: message.to_string(),
@@ -1002,7 +1082,7 @@ impl Room {
                 .entry(conn.viewer)
                 .or_insert_with(|| self.build_snapshot(conn.viewer))
                 .clone();
-            let _ = conn.tx.send(ServerMessage::Snapshot {
+            let _ = conn.tx.try_send(ServerMessage::Snapshot {
                 seq,
                 payload: snapshot,
             });
@@ -1019,7 +1099,7 @@ impl Room {
                 .entry(conn.viewer)
                 .or_insert_with(|| self.build_snapshot(conn.viewer))
                 .clone();
-            let _ = conn.tx.send(ServerMessage::Event {
+            let _ = conn.tx.try_send(ServerMessage::Event {
                 seq,
                 payload: RoomEventPayload {
                     events: events.clone(),

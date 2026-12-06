@@ -14,6 +14,8 @@ pub const PALACE_START: usize = 120;
 pub const MAX_TIMEOUTS: u8 = 5;
 pub const SURRENDER_MIN_PLIES: u32 = 20;
 pub const AUTO_DRAW_NO_CAPTURE_PLIES: u32 = 70;
+const MAX_SETUP_ACTIONS_PER_SEAT: u16 = 300;
+const MAX_DRAW_OFFERS_PER_SEAT: u8 = 10;
 
 const CAMP_COORDS: [(usize, usize); 5] = [(1, 1), (1, 3), (2, 2), (3, 1), (3, 3)];
 const HQ_COORDS: [(usize, usize); 2] = [(5, 1), (5, 3)];
@@ -496,6 +498,8 @@ pub struct JunqiGame {
     total_plies: u32,
     draw_offer_from: Option<Seat>,
     draw_accepted: [bool; SEAT_COUNT],
+    setup_actions: [u16; SEAT_COUNT],
+    draw_offers_made: [u8; SEAT_COUNT],
     outcome: Option<GameOutcome>,
 }
 
@@ -520,6 +524,8 @@ impl JunqiGame {
             total_plies: 0,
             draw_offer_from: None,
             draw_accepted: [false; SEAT_COUNT],
+            setup_actions: [0; SEAT_COUNT],
+            draw_offers_made: [0; SEAT_COUNT],
             outcome: None,
         };
         for seat in 0..SEAT_COUNT {
@@ -942,6 +948,9 @@ impl JunqiGame {
         if self.setup_ready[seat] {
             return Err(GameError::IllegalMove("setup already confirmed".into()));
         }
+        if self.setup_actions[seat] >= MAX_SETUP_ACTIONS_PER_SEAT {
+            return Err(GameError::IllegalMove("setup adjustment limit reached".into()));
+        }
         if node_a == node_b {
             return Err(GameError::IllegalMove(
                 "cannot swap a node with itself".into(),
@@ -962,6 +971,7 @@ impl JunqiGame {
         validate_setup_placement(seat, node_a, piece_b.kind)?;
 
         self.board.swap(usize::from(node_a), usize::from(node_b));
+        self.setup_actions[seat] += 1;
 
         // Do not emit swapped node IDs in broadcast events so opponents cannot infer flag moves.
         Ok(vec![GameEvent {
@@ -983,7 +993,11 @@ impl JunqiGame {
         if self.setup_ready[seat] {
             return Err(GameError::IllegalMove("setup already confirmed".into()));
         }
+        if self.setup_actions[seat] >= MAX_SETUP_ACTIONS_PER_SEAT {
+            return Err(GameError::IllegalMove("setup adjustment limit reached".into()));
+        }
         self.apply_preset_unchecked(seat, preset);
+        self.setup_actions[seat] += 1;
         // Do not broadcast preset name so opponents cannot deduce formation.
         Ok(vec![GameEvent {
             kind: "setup_updated".into(),
@@ -1211,7 +1225,11 @@ impl JunqiGame {
                 "a draw offer is already pending".into(),
             ));
         }
+        if self.draw_offers_made[seat] >= MAX_DRAW_OFFERS_PER_SEAT {
+            return Err(GameError::IllegalMove("draw offer limit reached".into()));
+        }
 
+        self.draw_offers_made[seat] += 1;
         self.draw_offer_from = Some(seat);
         self.draw_accepted = [false; SEAT_COUNT];
         self.draw_accepted[seat] = true;
@@ -1414,8 +1432,14 @@ impl Game for JunqiGame {
             let visible = self.phase == Phase::Finished
                 || piece.revealed
                 || my_seat == Some(piece.seat);
+            let public_id = if self.phase == Phase::Setup && !visible {
+                // Mask real setup piece IDs so opponents cannot track setup swaps.
+                1000 + node_id as u16
+            } else {
+                piece.id
+            };
             pieces.push(PieceView {
-                id: piece.id,
+                id: public_id,
                 node_id: node_id as u16,
                 seat: piece.seat,
                 kind: visible.then_some(piece.kind),
@@ -1507,6 +1531,8 @@ mod tests {
             total_plies: 0,
             draw_offer_from: None,
             draw_accepted: [false; SEAT_COUNT],
+            setup_actions: [0; SEAT_COUNT],
+            draw_offers_made: [0; SEAT_COUNT],
             outcome: None,
         }
     }

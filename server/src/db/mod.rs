@@ -18,6 +18,13 @@ pub struct User {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionRecord {
+    pub id: String,
+    pub user_id: String,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MatchRecord {
     pub id: String,
     pub room_code: String,
@@ -25,6 +32,18 @@ pub struct MatchRecord {
     pub players_json: String,
     pub outcome_json: String,
     pub steps_json: String,
+    pub finished_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MatchSummaryRow {
+    pub id: String,
+    pub room_code: String,
+    pub game_type: String,
+    pub players_json: String,
+    pub outcome_json: String,
+    pub step_count: usize,
+    pub allow_spectators: bool,
     pub finished_at: DateTime<Utc>,
 }
 
@@ -81,6 +100,64 @@ impl Database {
         match self {
             Self::Sqlite(store) => store.get_match_record(id).await,
             Self::Postgres(store) => store.get_match_record(id).await,
+        }
+    }
+
+    pub async fn save_match_record_with_meta(
+        &self,
+        record: &MatchRecord,
+        allow_spectators: bool,
+        step_count: usize,
+    ) -> Result<(), DbError> {
+        match self {
+            Self::Sqlite(store) => {
+                store
+                    .save_match_record_with_meta(record, allow_spectators, step_count)
+                    .await
+            }
+            Self::Postgres(store) => {
+                store
+                    .save_match_record_with_meta(record, allow_spectators, step_count)
+                    .await
+            }
+        }
+    }
+
+    pub async fn list_match_summaries(&self, limit: i64) -> Result<Vec<MatchSummaryRow>, DbError> {
+        match self {
+            Self::Sqlite(store) => store.list_match_summaries(limit).await,
+            Self::Postgres(store) => store.list_match_summaries(limit).await,
+        }
+    }
+
+    pub async fn get_match_record_with_visibility(
+        &self,
+        id: &str,
+    ) -> Result<Option<(MatchRecord, bool)>, DbError> {
+        match self {
+            Self::Sqlite(store) => store.get_match_record_with_visibility(id).await,
+            Self::Postgres(store) => store.get_match_record_with_visibility(id).await,
+        }
+    }
+
+    pub async fn create_session(&self, session: &SessionRecord) -> Result<(), DbError> {
+        match self {
+            Self::Sqlite(store) => store.create_session(session).await,
+            Self::Postgres(store) => store.create_session(session).await,
+        }
+    }
+
+    pub async fn find_session(&self, id: &str) -> Result<Option<SessionRecord>, DbError> {
+        match self {
+            Self::Sqlite(store) => store.find_session(id).await,
+            Self::Postgres(store) => store.find_session(id).await,
+        }
+    }
+
+    pub async fn delete_session(&self, id: &str) -> Result<(), DbError> {
+        match self {
+            Self::Sqlite(store) => store.delete_session(id).await,
+            Self::Postgres(store) => store.delete_session(id).await,
         }
     }
 }

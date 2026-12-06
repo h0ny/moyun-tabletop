@@ -1,9 +1,11 @@
 import {
   ApiError,
+  fetchMe,
   GAME_LABELS,
   GAME_SHORT_SEALS,
   getMatchReplay,
 } from './core/api';
+import { escapeHtml } from './core/html';
 import type {
   GameType,
   MatchReplayDetail,
@@ -21,14 +23,6 @@ import { XiangqiRenderer } from './games/xiangqi';
 import { ICONS } from './ui/icons';
 import { RulesDrawer } from './ui/rules-drawer';
 import { showToast } from './ui/toast';
-
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 function formatElapsed(ms: number): string {
   const totalSec = Math.floor(ms / 1000);
@@ -100,6 +94,23 @@ export class ReplayController {
       </header>
       <section id="replay-body" class="table-shell"></section>
     `;
+
+    let loggedIn = false;
+    try {
+      loggedIn = (await fetchMe()) !== null;
+    } catch {
+      loggedIn = false;
+    }
+
+    if (!loggedIn) {
+      const msg = '请先登录后查看对局重放';
+      showToast(msg, 'error');
+      const body = document.getElementById('replay-body');
+      if (body) {
+        body.innerHTML = `<div class="sidebar-card"><p>${escapeHtml(msg)}</p><a class="btn btn--primary btn--sm" href="/">前往大厅登录</a></div>`;
+      }
+      return;
+    }
 
     try {
       this.detail = await getMatchReplay(this.matchId);

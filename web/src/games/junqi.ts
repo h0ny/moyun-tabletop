@@ -1,3 +1,4 @@
+import { escapeHtml } from '../core/html';
 import type {
   GameEvent,
   JunqiPieceKind,
@@ -255,6 +256,8 @@ export class JunqiRenderer implements GameRenderer {
         const isOwn = mySeat !== null && piece.seat === mySeat;
         const userTag = isHidden && !isOwn ? tags.get(piece.id) : undefined;
         const label = piece.kind ? RANK_LABELS[piece.kind] : userTag ?? '暗';
+        const safeLabel = escapeHtml(label);
+        const safeTag = userTag ? escapeHtml(userTag) : '';
         const isMovable = isMyTurn && legalMap.has(id);
         const isSwappable = isSetup && isOwn && !mySetupReady;
         const canTag = isHidden && !isOwn;
@@ -265,7 +268,7 @@ export class JunqiRenderer implements GameRenderer {
         const strokeW = isSelected || isTarget ? 2.8 : userTag ? 2.1 : 1.7;
 
         piecesSvg.push(`
-          <g class="junqi-node-hit" data-node-id="${id}" data-piece-id="${piece.id}" data-seat="${piece.seat}" data-can-tag="${canTag}" data-movable="${isMovable}" data-swappable="${isSwappable}" data-target="${isTarget}" role="button" tabindex="0" aria-label="${team.name} ${userTag ? `备注:${userTag}` : label}">
+          <g class="junqi-node-hit" data-node-id="${id}" data-piece-id="${piece.id}" data-seat="${piece.seat}" data-can-tag="${canTag}" data-movable="${isMovable}" data-swappable="${isSwappable}" data-target="${isTarget}" role="button" tabindex="0" aria-label="${escapeHtml(team.name)} ${safeTag ? `备注:${safeTag}` : safeLabel}">
             <rect x="${cx - 15}" y="${cy - 10}" width="30" height="23" rx="4" fill="rgba(27,25,23,0.22)"/>
             <rect x="${cx - 16}" y="${cy - 12}" width="32" height="23" rx="4" fill="${fillBg}" stroke="${strokeColor}" stroke-width="${strokeW}"/>
             ${
@@ -277,7 +280,7 @@ export class JunqiRenderer implements GameRenderer {
             <text x="${cx - 11.5}" y="${cy - 3.5}" font-size="7" fill="${isHidden ? 'rgba(255,253,248,0.85)' : team.color}">${team.emblem}</text>
             <text x="${cx + 1.5}" y="${cy + 3.5}" text-anchor="middle" font-family="var(--font-serif)" font-size="${
           userTag ? 9.5 : isHidden ? 10 : 10.5
-        }" font-weight="700" fill="${textFill}">${label}</text>
+        }" font-weight="700" fill="${textFill}">${safeLabel}</text>
             ${
               piece.revealed && !isOwn
                 ? `<circle cx="${cx + 12}" cy="${cy - 8}" r="3.2" fill="#b5342a" stroke="#fffdf8" stroke-width="1"/>`
@@ -321,7 +324,7 @@ export class JunqiRenderer implements GameRenderer {
       !(view.draw_accepted?.[mySeat] ?? false)
         ? `
           <div class="notice-banner" role="alert">
-            <span>${this.ctx.getSeatName(view.draw_offer_from)} 提议和棋</span>
+            <span>${escapeHtml(this.ctx.getSeatName(view.draw_offer_from))} 提议和棋</span>
             <div class="game-toolbar__actions">
               <button type="button" class="btn btn--primary btn--sm" data-act="accept-draw">同意</button>
               <button type="button" class="btn btn--secondary btn--sm" data-act="decline-draw">拒绝</button>
@@ -344,7 +347,7 @@ export class JunqiRenderer implements GameRenderer {
           activeTurn ? t.color : 'var(--paper-border)'
         };background:${activeTurn ? t.soft : 'var(--paper-elevated)'};">
             <span style="color:${t.color};">${t.emblem}</span>
-            <span>${this.ctx.getSeatName(s)}</span>
+            <span>${escapeHtml(this.ctx.getSeatName(s))}</span>
             <span class="seat-row__tag">${t.allyLabel}</span>
             ${
               isSetup
@@ -392,7 +395,7 @@ export class JunqiRenderer implements GameRenderer {
     }
 
     const battleBadge = view.last_battle
-      ? `<span class="badge badge--playing">${battleOutcomeText(view.last_battle.outcome)}</span>`
+      ? `<span class="badge badge--playing">${escapeHtml(battleOutcomeText(view.last_battle.outcome))}</span>`
       : '';
 
     this.root.innerHTML = `
@@ -407,7 +410,7 @@ export class JunqiRenderer implements GameRenderer {
                   isMyTurn
                     ? '轮到你'
                     : view.current_turn !== null
-                      ? `轮到 ${this.ctx.getSeatName(view.current_turn)}`
+                      ? `轮到 ${escapeHtml(this.ctx.getSeatName(view.current_turn))}`
                       : '已终局'
                 }</span>`
           }

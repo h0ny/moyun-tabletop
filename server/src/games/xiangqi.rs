@@ -6,6 +6,7 @@ use crate::games::{Game, GameError, GameEvent, GameOutcome, Phase, Seat, Viewer}
 pub const ROWS: usize = 10;
 pub const COLS: usize = 9;
 pub const NATURAL_MOVE_LIMIT_PLIES: u32 = 100;
+const MAX_DRAW_OFFERS_PER_SEAT: u8 = 10;
 
 pub type Pos = (usize, usize);
 pub type Board = [[Option<Piece>; COLS]; ROWS];
@@ -226,6 +227,7 @@ pub struct XiangqiGame {
     halfmove_clock: u32,
     move_count: u32,
     draw_offer_from: Option<Seat>,
+    draw_offers_made: [u8; 2],
     wxf_notice: Option<String>,
     phase: Phase,
     outcome: Option<GameOutcome>,
@@ -252,6 +254,7 @@ impl XiangqiGame {
             halfmove_clock: 0,
             move_count: 0,
             draw_offer_from: None,
+            draw_offers_made: [0; 2],
             wxf_notice: None,
             phase: Phase::Playing,
             outcome: None,
@@ -544,6 +547,10 @@ impl Game for XiangqiGame {
                         "opponent already offered a draw; respond with respond_draw".into(),
                     ));
                 }
+                if self.draw_offers_made[seat] >= MAX_DRAW_OFFERS_PER_SEAT {
+                    return Err(GameError::IllegalMove("draw offer limit reached".into()));
+                }
+                self.draw_offers_made[seat] += 1;
                 self.draw_offer_from = Some(seat);
                 Ok(vec![GameEvent {
                     kind: "draw_offered".into(),

@@ -107,6 +107,8 @@ docker compose --profile postgres down
 | `DATABASE_URL` | `sqlite://data/game.db?mode=rwc` | 改为 `postgres://...` 即自动切换 PostgreSQL 与对应迁移 |
 | `WEB_DIST_DIR` | `web/dist` | 静态前端构建目录 |
 | `RECONNECT_GRACE_SECS` | `180` | 断线回座默认暂停秒数（10–1800，建房时可单独覆盖） |
+| `COOKIE_SECURE` | `false` | 是否为会话 Cookie 开启 `Secure`（HTTPS 部署请设为 `true`，本地局域网 HTTP 保持 `false`） |
+| `TRUST_PROXY` | `false` | 是否信任反代透传的 `X-Forwarded-For` 作为限流客户端 IP（仅当确认流量必经受信任反代时设为 `true`） |
 
 ## 测试与静态检查（并行加速）
 
@@ -116,7 +118,7 @@ docker compose --profile postgres down
 ./scripts/check.sh
 ```
 
-- **Rust 全量测试（`--features fast-test-hash`）**：81 项棋牌引擎单测 + 7 项后端/鉴权/计时集成测试 + 4 项五游戏多视角观战与暗子零泄漏集成测试（测试专用轻量化 Argon2 参数，生产构建始终保持完整 Argon2id，使全套多账号集成测试耗时从数秒降至约 0.1s 级）。
+- **Rust 全量测试（`--features fast-test-hash`）**：89 项棋牌引擎单测 + 28 项后端/鉴权/观战/复盘/协议契约与安全回归集成测试（测试专用轻量化 Argon2 参数，生产构建始终保持完整 Argon2id，使全套多账号集成测试耗时控制在数秒内）。
 - **Rust 严格 Clippy**：独立 `target-clippy` 缓存避免与测试争抢构建锁，开启 `--all-targets -- -D warnings`。
 - **前端校验与打包**：TypeScript 严格类型检查、`web/scripts/lint-all.mjs`（禁裸原生 `<select>`、强制 `color-scheme: light`、禁 `core/games` 中显式 `any` 与残留 `console.log`、GLB 体积预算 ≤ 800 KB、文档图片链接完整性校验）与 Vite 生产构建。
 

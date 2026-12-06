@@ -1,3 +1,4 @@
+import { escapeHtml } from '../core/html';
 import type {
   ChessPiece,
   ChessPieceKind,
@@ -81,8 +82,9 @@ export class ChessRenderer implements GameRenderer {
 
     const turnLabel =
       view.current_turn === 0 ? '白方' : view.current_turn === 1 ? '黑方' : '终局';
-    const turnName =
-      view.current_turn !== null ? this.ctx.getSeatName(view.current_turn) : '已终局';
+    const turnName = escapeHtml(
+      view.current_turn !== null ? this.ctx.getSeatName(view.current_turn) : '已终局'
+    );
 
     const drawBanner =
       isPlaying &&
@@ -91,7 +93,7 @@ export class ChessRenderer implements GameRenderer {
       view.draw_offer_from !== mySeat
         ? `
           <div class="notice-banner" role="alert">
-            <span>${this.ctx.getSeatName(view.draw_offer_from)} 提议和棋</span>
+            <span>${escapeHtml(this.ctx.getSeatName(view.draw_offer_from))} 提议和棋</span>
             <div class="game-toolbar__actions">
               <button type="button" class="btn btn--primary btn--sm" data-act="accept-draw">同意</button>
               <button type="button" class="btn btn--secondary btn--sm" data-act="decline-draw">拒绝</button>

@@ -7,6 +7,7 @@ use crate::games::{Game, GameError, GameEvent, GameOutcome, Phase, Seat, Viewer}
 
 pub const BOARD_DIM: usize = 8;
 pub const FIFTY_MOVE_HALFMOVES: u32 = 100;
+const MAX_DRAW_OFFERS_PER_SEAT: u8 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -141,6 +142,7 @@ pub struct ChessGame {
     move_count: u32,
     last_move: Option<ChessLastMove>,
     draw_offer_from: Option<Seat>,
+    draw_offers_made: [u8; 2],
     position_counts: HashMap<PositionKey, u8>,
     phase: Phase,
     outcome: Option<GameOutcome>,
@@ -193,6 +195,7 @@ impl ChessGame {
             move_count: 0,
             last_move: None,
             draw_offer_from: None,
+            draw_offers_made: [0; 2],
             position_counts: HashMap::new(),
             phase: Phase::Playing,
             outcome: None,
@@ -695,6 +698,10 @@ impl Game for ChessGame {
                 if self.draw_offer_from.is_some() {
                     return Err(GameError::IllegalMove("draw offer already pending".into()));
                 }
+                if self.draw_offers_made[seat] >= MAX_DRAW_OFFERS_PER_SEAT {
+                    return Err(GameError::IllegalMove("draw offer limit reached".into()));
+                }
+                self.draw_offers_made[seat] += 1;
                 self.draw_offer_from = Some(seat);
                 Ok(vec![GameEvent {
                     kind: "draw_offered".into(),

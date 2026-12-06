@@ -1,3 +1,4 @@
+import { escapeHtml } from '../core/html';
 import type {
   CardSuit,
   DoudizhuCard,
@@ -227,7 +228,7 @@ export class DoudizhuRenderer implements GameRenderer {
             <div class="ddz-seat-box__head">
               <div style="display:flex;align-items:center;gap:6px;min-width:0;">
                 ${isLandlord ? `<span class="seal-stamp">地主</span>` : ''}
-                <strong class="seat-row__name">${this.ctx.getSeatName(seat)}</strong>
+                <strong class="seat-row__name">${escapeHtml(this.ctx.getSeatName(seat))}</strong>
               </div>
               <span class="badge badge--neutral">余 ${count} 张</span>
             </div>
@@ -243,7 +244,7 @@ export class DoudizhuRenderer implements GameRenderer {
     if (view.last_play && view.last_play.cards.length > 0 && view.stage === 'playing') {
       const lp = view.last_play;
       centerHtml = `
-        <div class="seat-row__tag">上家出牌 · ${this.ctx.getSeatName(lp.seat)}</div>
+        <div class="seat-row__tag">上家出牌 · ${escapeHtml(this.ctx.getSeatName(lp.seat))}</div>
         <div style="display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px;">
           ${sortCardsDesc(lp.cards)
             .map((c) => renderCardMarkup(c, { mini: true }))
@@ -254,7 +255,7 @@ export class DoudizhuRenderer implements GameRenderer {
       centerHtml = `
         <span class="seal-stamp seal-stamp--outline">${stageLabel}</span>
         <div class="seat-row__name">${
-          isMyTurn ? '轮到你' : `等待 ${this.ctx.getSeatName(view.current_turn)}`
+          isMyTurn ? '轮到你' : `等待 ${escapeHtml(this.ctx.getSeatName(view.current_turn))}`
         }</div>
       `;
     } else {
@@ -306,7 +307,7 @@ export class DoudizhuRenderer implements GameRenderer {
                 (cards, s) => `
                   <div class="ddz-seat-box">
                     <div class="ddz-seat-box__head">
-                      <strong>${this.ctx.getSeatName(s)}${view.landlord === s ? ' · 地主' : ''}</strong>
+                      <strong>${escapeHtml(this.ctx.getSeatName(s))}${view.landlord === s ? ' · 地主' : ''}</strong>
                       <span class="seat-row__tag">${cards.length} 张</span>
                     </div>
                     <div class="ddz-seat-box__play">
@@ -337,7 +338,7 @@ export class DoudizhuRenderer implements GameRenderer {
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;flex-wrap:wrap;">
             <div style="display:flex;align-items:center;gap:8px;">
               ${view.landlord === mySeat ? `<span class="seal-stamp">地主</span>` : ''}
-              <strong>${this.ctx.getSeatName(mySeat)}</strong>
+              <strong>${escapeHtml(this.ctx.getSeatName(mySeat))}</strong>
               <span class="badge badge--neutral">余 ${myHand.length} 张</span>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">${myPlayHtml}</div>

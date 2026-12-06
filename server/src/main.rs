@@ -24,11 +24,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     db.health_check().await?;
     let cookie_key = load_or_create_secret_key(&config.data_dir)?;
 
-    let state = AppState::with_room_timeouts(
+    let state = AppState::with_options(
         db.clone(),
         cookie_key,
         Duration::from_secs(config.reconnect_grace_secs),
         DEFAULT_EMPTY_ROOM_TTL,
+        config.cookie_secure,
+        config.trust_proxy,
     );
     let app = build_app(state, &web_dist_dir);
 

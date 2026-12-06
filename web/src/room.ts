@@ -12,6 +12,7 @@ import {
   GAME_SHORT_SEALS,
   ROOM_STATUS_LABELS,
 } from './core/api';
+import { escapeHtml } from './core/html';
 import type {
   GameEvent,
   GameOutcome,
@@ -71,14 +72,6 @@ const SEAT_MARKERS_BY_GAME: Record<GameType, Array<{ label: string; color: strin
   ],
 };
 
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 class RoomController {
   private readonly roomId: string;
   private readonly spectateMode: boolean;
@@ -123,7 +116,15 @@ class RoomController {
       spectate: this.spectateMode,
       onSnapshot: (snap) => this.handleSnapshot(snap),
       onEvents: (events, snap) => this.handleEvents(events, snap),
-      onError: (err) => showToast(err.message || err.code, 'error'),
+      onError: (err) => {
+        showToast(err.message || err.code, 'error');
+        if (err.code === 'kicked' || err.code === 'unauthorized') {
+          this.socket?.dispose();
+          window.setTimeout(() => {
+            window.location.href = '/';
+          }, 900);
+        }
+      },
       onStatusChange: (st) => {
         this.socketStatus = st;
         this.syncConnectionDot();
@@ -397,7 +398,14 @@ class RoomController {
               <span class="badge ${s.ready || isSeatHost ? 'badge--waiting' : 'badge--neutral'}">
                 ${isSeatHost ? '房主就绪' : s.ready ? '已准备' : '未准备'}
               </span>
-              <span class="seat-row__tag">${s.connected ? '在线' : '离线'}</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="seat-row__tag">${s.connected ? '在线' : '离线'}</span>
+                ${
+                  isHost && !isSeatHost
+                    ? `<button type="button" class="btn btn--ghost btn--sm" data-kick-seat="${s.seat}">请离</button>`
+                    : ''
+                }
+              </div>
             </div>
           </div>
         `;
@@ -452,6 +460,13 @@ class RoomController {
       btn.addEventListener('click', () => {
         const seat = Number(btn.dataset.switchSeat);
         this.socket?.send({ type: 'switch_seat', payload: { seat } });
+      });
+    });
+
+    body.querySelectorAll<HTMLButtonElement>('[data-kick-seat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const seat = Number(btn.dataset.kickSeat);
+        this.socket?.send({ type: 'kick', payload: { seat } });
       });
     });
 

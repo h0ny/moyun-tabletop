@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{FromRef, Path as AxumPath, Query, State, WebSocketUpgrade};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -21,12 +21,12 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
-use crate::auth::{self, AuthState, AuthUser};
+use crate::auth::{self, AuthSession, AuthState, AuthUser};
 use crate::db::{Database, Storage};
 use crate::games::{GameOutcome, GameType};
 use crate::protocol::{
     CreateRoomRequest, MatchPlayerEntry, MatchReplayDetail, MatchSummaryItem, ReplayStep,
-    RoomSummary, UserPublic,
+    RoomStatus, RoomSummary, UserPublic,
 };
 
 use self::instance::{Room, RoomConfig};
@@ -39,6 +39,9 @@ pub const DEFAULT_PAUSE_GRACE: Duration = Duration::from_secs(180);
 pub const DEFAULT_EMPTY_ROOM_TTL: Duration = Duration::from_secs(120);
 pub const MIN_RECONNECT_GRACE_SECS: u64 = 10;
 pub const MAX_RECONNECT_GRACE_SECS: u64 = 1800;
+pub const MAX_ACTIVE_ROOMS: usize = 256;
+pub const MAX_ROOMS_PER_HOST: usize = 5;
+const MAX_WS_MESSAGE_BYTES: usize = 64 * 1024;
 const TICK_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Clone)]
@@ -63,27 +66,58 @@ impl RoomManager {
         }
     }
 
-    pub async fn list_rooms(&self) -> Vec<RoomSummary> {
+    pub async fn list_rooms_for(&self, viewer_user_id: &str) -> Vec<RoomSummary> {
         let handles: Vec<RoomHandle> = self.rooms.iter().map(|e| Arc::clone(e.value())).collect();
         let mut summaries = Vec::with_capacity(handles.len());
         for handle in handles {
             let guard = handle.lock().await;
-            summaries.push(guard.summary());
+            if guard.allow_spectators
+                || guard.status == RoomStatus::Waiting
+                || guard.is_participant(viewer_user_id)
+            {
+                summaries.push(guard.summary());
+            }
         }
         summaries.sort_by(|a, b| a.code.cmp(&b.code));
         summaries
     }
 
-    pub async fn create_room(&self, host: UserPublic, req: CreateRoomRequest) -> RoomSummary {
+    pub async fn create_room(
+        &self,
+        host: UserPublic,
+        req: CreateRoomRequest,
+    ) -> Result<RoomSummary, (&'static str, &'static str)> {
+        if self.rooms.len() >= MAX_ACTIVE_ROOMS {
+            return Err(("too_many_rooms", "当前服务器房间数已达上限，请稍后再试"));
+        }
+
+        let handles: Vec<RoomHandle> = self.rooms.iter().map(|e| Arc::clone(e.value())).collect();
+        let mut hosted_count = 0usize;
+        for handle in handles {
+            let guard = handle.lock().await;
+            if guard.host_user_id == host.id {
+                hosted_count += 1;
+            }
+        }
+        if hosted_count >= MAX_ROOMS_PER_HOST {
+            return Err(("too_many_rooms", "同一用户最多同时持有 5 个房间"));
+        }
+
         let id = Uuid::new_v4().to_string();
         let code = self.generate_unique_code().await;
-        let name = req
+        let sanitized_name: String = req
             .name
             .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| s.chars().take(32).collect::<String>())
-            .unwrap_or_else(|| format!("{} #{}", req.game_type.display_name(), code));
+            .unwrap_or("")
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        let trimmed_name = sanitized_name.trim();
+        let name = if trimmed_name.is_empty() {
+            format!("{} #{}", req.game_type.display_name(), code)
+        } else {
+            trimmed_name.chars().take(32).collect::<String>()
+        };
         let timer = req.timer.unwrap_or_else(|| req.game_type.default_timer());
         let pause_grace = req
             .reconnect_grace_secs
@@ -109,7 +143,7 @@ impl RoomManager {
         self.rooms.insert(id.clone(), Arc::clone(&handle));
         self.spawn_ticker(id, handle);
 
-        summary
+        Ok(summary)
     }
 
     pub async fn find_room(&self, id_or_code: &str) -> Option<RoomHandle> {
@@ -130,12 +164,12 @@ impl RoomManager {
 
     async fn generate_unique_code(&self) -> String {
         for _ in 0..32 {
-            let code = random_room_code();
+            let code = random_room_code(4);
             if self.find_room(&code).await.is_none() {
                 return code;
             }
         }
-        random_room_code()
+        random_room_code(6)
     }
 
     fn spawn_ticker(&self, room_id: String, handle: RoomHandle) {
@@ -169,9 +203,9 @@ impl RoomManager {
     }
 }
 
-fn random_room_code() -> String {
+fn random_room_code(len: usize) -> String {
     let mut rng = rand::thread_rng();
-    (0..4)
+    (0..len)
         .map(|_| {
             let idx = rng.gen_range(0..CODE_ALPHABET.len());
             CODE_ALPHABET[idx] as char
@@ -199,7 +233,18 @@ impl AppState {
         pause_grace: Duration,
         empty_ttl: Duration,
     ) -> Self {
-        let auth = AuthState::new(db.clone(), cookie_key);
+        Self::with_options(db, cookie_key, pause_grace, empty_ttl, false, false)
+    }
+
+    pub fn with_options(
+        db: Database,
+        cookie_key: Key,
+        pause_grace: Duration,
+        empty_ttl: Duration,
+        cookie_secure: bool,
+        trust_proxy: bool,
+    ) -> Self {
+        let auth = AuthState::with_options(db.clone(), cookie_key, cookie_secure, trust_proxy);
         let rooms = RoomManager::with_timeouts(db.clone(), pause_grace, empty_ttl);
         Self { db, auth, rooms }
     }
@@ -289,8 +334,11 @@ struct WsQuery {
     mode: Option<String>,
 }
 
-async fn list_rooms(State(rooms): State<RoomManager>) -> Json<RoomsResponse> {
-    let list = rooms.list_rooms().await;
+async fn list_rooms(
+    State(rooms): State<RoomManager>,
+    AuthUser(user): AuthUser,
+) -> Json<RoomsResponse> {
+    let list = rooms.list_rooms_for(&user.id).await;
     Json(RoomsResponse { rooms: list })
 }
 
@@ -313,8 +361,10 @@ async fn create_room(
             "断线回座时间需在 10 至 1800 秒之间",
         );
     }
-    let room = rooms.create_room(user, req).await;
-    (StatusCode::OK, Json(RoomResponse { room })).into_response()
+    match rooms.create_room(user, req).await {
+        Ok(room) => (StatusCode::OK, Json(RoomResponse { room })).into_response(),
+        Err((code, msg)) => json_error(StatusCode::TOO_MANY_REQUESTS, code, msg),
+    }
 }
 
 fn validate_timer_config(
@@ -389,21 +439,51 @@ async fn spectate_room(
     }
 }
 
+fn is_origin_allowed(origin: &str, host: Option<&str>) -> bool {
+    let Some(host_val) = host.map(str::trim).filter(|h| !h.is_empty()) else {
+        return false;
+    };
+    let rest = origin
+        .trim()
+        .strip_prefix("https://")
+        .or_else(|| origin.trim().strip_prefix("http://"));
+    let Some(authority) = rest else {
+        return false;
+    };
+    if authority.contains('/') || authority.contains('@') || authority.contains('?') {
+        return false;
+    }
+    authority.eq_ignore_ascii_case(host_val)
+}
+
 async fn ws_room(
     State(state): State<AppState>,
-    AuthUser(user): AuthUser,
+    AuthSession { user, session_id }: AuthSession,
+    headers: HeaderMap,
     AxumPath(id): AxumPath<String>,
     Query(query): Query<WsQuery>,
     ws: WebSocketUpgrade,
 ) -> Response {
+    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
+        if !is_origin_allowed(origin, host) {
+            return json_error(StatusCode::FORBIDDEN, "invalid_origin", "非法的 WebSocket 来源");
+        }
+    }
+
     let Some(handle) = state.rooms.find_room(&id).await else {
         return json_error(StatusCode::NOT_FOUND, "room_not_found", "房间不存在");
     };
 
     let prefer_spectate = query.mode.as_deref() == Some("spectate");
     let db = state.db.clone();
+    let logout_rx = state.auth.logout_tx.subscribe();
 
-    ws.on_upgrade(move |socket| ws::handle_socket(socket, handle, db, user, prefer_spectate))
+    ws.max_message_size(MAX_WS_MESSAGE_BYTES)
+        .max_frame_size(MAX_WS_MESSAGE_BYTES)
+        .on_upgrade(move |socket| {
+            ws::handle_socket(socket, handle, db, user, session_id, logout_rx, prefer_spectate)
+        })
 }
 
 fn json_error(status: StatusCode, code: &str, message: &str) -> Response {
@@ -431,47 +511,50 @@ fn parse_game_type_str(s: &str) -> GameType {
     }
 }
 
-fn parse_match_record(
-    rec: crate::db::MatchRecord,
-) -> (
-    GameType,
-    Vec<MatchPlayerEntry>,
-    GameOutcome,
-    Vec<ReplayStep>,
-) {
-    let game_type = parse_game_type_str(&rec.game_type);
-    let players: Vec<MatchPlayerEntry> =
-        serde_json::from_str(&rec.players_json).unwrap_or_default();
-    let outcome: GameOutcome = serde_json::from_str(&rec.outcome_json).unwrap_or(GameOutcome {
+fn parse_players_and_outcome(
+    players_json: &str,
+    outcome_json: &str,
+) -> (Vec<MatchPlayerEntry>, GameOutcome) {
+    let players: Vec<MatchPlayerEntry> = serde_json::from_str(players_json).unwrap_or_default();
+    let outcome: GameOutcome = serde_json::from_str(outcome_json).unwrap_or(GameOutcome {
         winners: Vec::new(),
         is_draw: false,
         voided: false,
         reason: "finished".to_string(),
         scores: None,
     });
-    let steps: Vec<ReplayStep> = serde_json::from_str(&rec.steps_json).unwrap_or_default();
-    (game_type, players, outcome, steps)
+    (players, outcome)
 }
 
-async fn list_matches(State(state): State<AppState>) -> Response {
-    match state.db.list_match_records(50).await {
+fn is_match_player(players: &[MatchPlayerEntry], user_id: &str) -> bool {
+    players
+        .iter()
+        .any(|p| p.user_id.as_deref() == Some(user_id))
+}
+
+async fn list_matches(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+) -> Response {
+    match state.db.list_match_summaries(50).await {
         Ok(records) => {
             let matches: Vec<MatchSummaryItem> = records
                 .into_iter()
-                .map(|rec| {
-                    let id = rec.id.clone();
-                    let room_code = rec.room_code.clone();
-                    let finished_at = rec.finished_at.to_rfc3339();
-                    let (game_type, players, outcome, steps) = parse_match_record(rec);
-                    MatchSummaryItem {
-                        id,
-                        room_code,
-                        game_type,
+                .filter_map(|rec| {
+                    let (players, outcome) =
+                        parse_players_and_outcome(&rec.players_json, &rec.outcome_json);
+                    if !rec.allow_spectators && !is_match_player(&players, &user.id) {
+                        return None;
+                    }
+                    Some(MatchSummaryItem {
+                        id: rec.id,
+                        room_code: rec.room_code,
+                        game_type: parse_game_type_str(&rec.game_type),
                         players,
                         outcome,
-                        step_count: steps.len(),
-                        finished_at,
-                    }
+                        step_count: rec.step_count,
+                        finished_at: rec.finished_at.to_rfc3339(),
+                    })
                 })
                 .collect();
             (StatusCode::OK, Json(serde_json::json!({ "matches": matches }))).into_response()
@@ -489,22 +572,30 @@ async fn list_matches(State(state): State<AppState>) -> Response {
 
 async fn get_match_replay(
     State(state): State<AppState>,
+    AuthUser(user): AuthUser,
     AxumPath(id): AxumPath<String>,
 ) -> Response {
-    match state.db.get_match_record(&id).await {
-        Ok(Some(rec)) => {
-            let match_id = rec.id.clone();
-            let room_code = rec.room_code.clone();
-            let finished_at = rec.finished_at.to_rfc3339();
-            let (game_type, players, outcome, steps) = parse_match_record(rec);
+    match state.db.get_match_record_with_visibility(&id).await {
+        Ok(Some((rec, allow_spectators))) => {
+            let (players, outcome) =
+                parse_players_and_outcome(&rec.players_json, &rec.outcome_json);
+            if !allow_spectators && !is_match_player(&players, &user.id) {
+                return json_error(
+                    StatusCode::FORBIDDEN,
+                    "spectators_disabled",
+                    "该对局已关闭观战，仅参赛玩家可查看复盘",
+                );
+            }
+            let steps: Vec<ReplayStep> =
+                serde_json::from_str(&rec.steps_json).unwrap_or_default();
             let detail = MatchReplayDetail {
-                id: match_id,
-                room_code,
-                game_type,
+                id: rec.id,
+                room_code: rec.room_code,
+                game_type: parse_game_type_str(&rec.game_type),
                 players,
                 outcome,
                 steps,
-                finished_at,
+                finished_at: rec.finished_at.to_rfc3339(),
             };
             (StatusCode::OK, Json(serde_json::json!({ "match": detail }))).into_response()
         }

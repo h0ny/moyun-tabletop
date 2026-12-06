@@ -6,6 +6,7 @@ use crate::games::{Game, GameError, GameEvent, GameOutcome, Phase, Seat, Viewer}
 pub const BOARD_SIZE: usize = 15;
 const TOTAL_CELLS: usize = BOARD_SIZE * BOARD_SIZE;
 const WIN_LENGTH: usize = 5;
+const MAX_DRAW_OFFERS_PER_SEAT: u8 = 10;
 
 const DIRECTIONS: [(isize, isize); 4] = [(0, 1), (1, 0), (1, 1), (1, -1)];
 
@@ -48,6 +49,7 @@ pub struct GomokuGame {
     stone_count: usize,
     consecutive_passes: u8,
     draw_offer_from: Option<Seat>,
+    draw_offers_made: [u8; 2],
     phase: Phase,
     outcome: Option<GameOutcome>,
 }
@@ -69,6 +71,7 @@ impl GomokuGame {
             stone_count: 0,
             consecutive_passes: 0,
             draw_offer_from: None,
+            draw_offers_made: [0; 2],
             phase: Phase::Playing,
             outcome: None,
         }
@@ -293,6 +296,10 @@ impl Game for GomokuGame {
                         "opponent already offered a draw; respond with respond_draw".into(),
                     ));
                 }
+                if self.draw_offers_made[seat] >= MAX_DRAW_OFFERS_PER_SEAT {
+                    return Err(GameError::IllegalMove("draw offer limit reached".into()));
+                }
+                self.draw_offers_made[seat] += 1;
                 self.draw_offer_from = Some(seat);
                 Ok(vec![GameEvent {
                     kind: "draw_offered".into(),

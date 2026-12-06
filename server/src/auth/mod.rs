@@ -14,20 +14,23 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use axum_extra::extract::cookie::{Cookie, Key, SameSite, SignedCookieJar};
-use chrono::Utc;
+use chrono::{Duration as ChronoDuration, Utc};
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::db::{Database, DbError, Storage, User};
+use crate::db::{Database, DbError, SessionRecord, Storage, User};
 use crate::protocol::UserPublic;
 
 pub const SESSION_COOKIE_NAME: &str = "game_session";
 const SESSION_TTL_DAYS: i64 = 7;
 const SECRET_KEY_LEN: usize = 64;
 const DEFAULT_MAX_LOGIN_ATTEMPTS: usize = 12;
+const DEFAULT_MAX_REGISTER_ATTEMPTS: usize = 20;
 const DEFAULT_RATE_WINDOW: Duration = Duration::from_secs(60);
+const MAX_LIMITER_BUCKETS: usize = 2048;
 
 #[derive(Debug, Error)]
 pub enum AuthError {
@@ -39,7 +42,7 @@ pub enum AuthError {
     InvalidCredentials,
     #[error("未登录或会话已过期")]
     Unauthorized,
-    #[error("登录尝试过于频繁，请稍后再试")]
+    #[error("尝试过于频繁，请稍后再试")]
     RateLimited,
     #[error("password hashing error: {0}")]
     PasswordHash(String),
@@ -85,10 +88,86 @@ impl IntoResponse for AuthError {
 }
 
 #[derive(Debug)]
-pub struct LoginRateLimiter {
+pub struct SlidingWindowLimiter {
     attempts: DashMap<String, VecDeque<Instant>>,
     max_attempts: usize,
     window: Duration,
+}
+
+impl SlidingWindowLimiter {
+    pub fn new(max_attempts: usize, window: Duration) -> Self {
+        Self {
+            attempts: DashMap::new(),
+            max_attempts,
+            window,
+        }
+    }
+
+    pub fn allows(&self, key: &str, now: Instant) -> bool {
+        let should_remove = {
+            let Some(mut entry) = self.attempts.get_mut(key) else {
+                return true;
+            };
+            let queue = entry.value_mut();
+            prune_queue(queue, now, self.window);
+            if queue.is_empty() {
+                true
+            } else {
+                return queue.len() < self.max_attempts;
+            }
+        };
+        if should_remove {
+            self.attempts.remove(key);
+        }
+        true
+    }
+
+    pub fn record(&self, key: &str, now: Instant) {
+        if self.attempts.len() >= MAX_LIMITER_BUCKETS {
+            self.prune_expired(now);
+        }
+        let mut entry = self.attempts.entry(key.to_string()).or_default();
+        let queue = entry.value_mut();
+        prune_queue(queue, now, self.window);
+        queue.push_back(now);
+    }
+
+    pub fn check_and_record(&self, key: &str) -> bool {
+        let now = Instant::now();
+        if !self.allows(key, now) {
+            return false;
+        }
+        self.record(key, now);
+        true
+    }
+
+    pub fn bucket_count(&self) -> usize {
+        self.attempts.len()
+    }
+
+    fn prune_expired(&self, now: Instant) {
+        self.attempts.retain(|_, queue| {
+            prune_queue(queue, now, self.window);
+            !queue.is_empty()
+        });
+    }
+}
+
+fn prune_queue(queue: &mut VecDeque<Instant>, now: Instant, window: Duration) {
+    while let Some(&front) = queue.front() {
+        if now.duration_since(front) >= window {
+            queue.pop_front();
+        } else {
+            break;
+        }
+    }
+}
+
+/// Login rate limiter keyed by client IP and `(IP, username)` pair so one attacker
+/// cannot lock out a legitimate victim across different IPs.
+#[derive(Debug)]
+pub struct LoginRateLimiter {
+    inner: SlidingWindowLimiter,
 }
 
 impl Default for LoginRateLimiter {
@@ -100,65 +179,31 @@ impl Default for LoginRateLimiter {
 impl LoginRateLimiter {
     pub fn new(max_attempts: usize, window: Duration) -> Self {
         Self {
-            attempts: DashMap::new(),
-            max_attempts,
-            window,
+            inner: SlidingWindowLimiter::new(max_attempts, window),
         }
     }
 
-    /// Checks whether the IP or username is currently below the failed-login rate limit.
     pub fn is_allowed(&self, ip: &str, username: &str) -> bool {
         let now = Instant::now();
         let ip_key = format!("ip:{ip}");
-        let user_key = format!("user:{}", username.trim().to_lowercase());
-        self.bucket_allows(&ip_key, now) && self.bucket_allows(&user_key, now)
+        let pair_key = format!("pair:{ip}:{}", username.trim().to_lowercase());
+        self.inner.allows(&ip_key, now) && self.inner.allows(&pair_key, now)
     }
 
-    /// Records a failed login attempt for rate-limiting purposes.
     pub fn record_failure(&self, ip: &str, username: &str) {
         let now = Instant::now();
         let ip_key = format!("ip:{ip}");
-        let user_key = format!("user:{}", username.trim().to_lowercase());
-        self.record(&ip_key, now);
-        self.record(&user_key, now);
+        let pair_key = format!("pair:{ip}:{}", username.trim().to_lowercase());
+        self.inner.record(&ip_key, now);
+        self.inner.record(&pair_key, now);
     }
 
-    /// Checks whether the IP or username has exceeded the rate limit, recording this attempt
-    /// when permitted.
     pub fn check_and_record(&self, ip: &str, username: &str) -> bool {
         if !self.is_allowed(ip, username) {
             return false;
         }
         self.record_failure(ip, username);
         true
-    }
-
-    fn bucket_allows(&self, key: &str, now: Instant) -> bool {
-        let Some(mut entry) = self.attempts.get_mut(key) else {
-            return true;
-        };
-        let queue = entry.value_mut();
-        while let Some(&front) = queue.front() {
-            if now.duration_since(front) >= self.window {
-                queue.pop_front();
-            } else {
-                break;
-            }
-        }
-        queue.len() < self.max_attempts
-    }
-
-    fn record(&self, key: &str, now: Instant) {
-        let mut entry = self.attempts.entry(key.to_string()).or_default();
-        let queue = entry.value_mut();
-        while let Some(&front) = queue.front() {
-            if now.duration_since(front) >= self.window {
-                queue.pop_front();
-            } else {
-                break;
-            }
-        }
-        queue.push_back(now);
     }
 }
 
@@ -167,14 +212,42 @@ pub struct AuthState {
     pub db: Database,
     pub cookie_key: Key,
     pub rate_limiter: Arc<LoginRateLimiter>,
+    pub register_limiter: Arc<SlidingWindowLimiter>,
+    pub cookie_secure: bool,
+    pub trust_proxy: bool,
+    pub logout_tx: broadcast::Sender<String>,
+    dummy_hash: Arc<String>,
 }
 
 impl AuthState {
     pub fn new(db: Database, cookie_key: Key) -> Self {
+        Self::with_options(db, cookie_key, false, false)
+    }
+
+    pub fn with_options(
+        db: Database,
+        cookie_key: Key,
+        cookie_secure: bool,
+        trust_proxy: bool,
+    ) -> Self {
+        let salt = SaltString::generate(&mut ArgonOsRng);
+        let dummy_hash = build_argon2()
+            .hash_password(b"__dummy_timing_pad__", &salt)
+            .map(|h| h.to_string())
+            .unwrap_or_default();
+        let (logout_tx, _) = broadcast::channel(64);
         Self {
             db,
             cookie_key,
             rate_limiter: Arc::new(LoginRateLimiter::default()),
+            register_limiter: Arc::new(SlidingWindowLimiter::new(
+                DEFAULT_MAX_REGISTER_ATTEMPTS,
+                DEFAULT_RATE_WINDOW,
+            )),
+            cookie_secure,
+            trust_proxy,
+            logout_tx,
+            dummy_hash: Arc::new(dummy_hash),
         }
     }
 }
@@ -252,60 +325,108 @@ pub async fn verify_password(password: String, password_hash: String) -> Result<
     .map_err(|err| AuthError::PasswordHash(err.to_string()))?
 }
 
-pub fn make_session_cookie(user_id: &str) -> Cookie<'static> {
+pub fn make_session_cookie(user_id: &str, session_id: &str, secure: bool) -> Cookie<'static> {
     let expires_at = Utc::now().timestamp() + SESSION_TTL_DAYS * 86_400;
-    let value = format!("{user_id}|{expires_at}");
+    let value = format!("{user_id}|{session_id}|{expires_at}");
     Cookie::build((SESSION_COOKIE_NAME, value))
         .http_only(true)
         .same_site(SameSite::Lax)
         .path("/")
         .max_age(time::Duration::days(SESSION_TTL_DAYS))
-        .secure(false)
+        .secure(secure)
         .build()
 }
 
-pub fn make_logout_cookie() -> Cookie<'static> {
+pub fn make_logout_cookie(secure: bool) -> Cookie<'static> {
     Cookie::build((SESSION_COOKIE_NAME, ""))
         .http_only(true)
         .same_site(SameSite::Lax)
         .path("/")
         .max_age(time::Duration::ZERO)
-        .secure(false)
+        .secure(secure)
         .build()
 }
 
-pub fn extract_session_user_id(jar: &SignedCookieJar) -> Option<String> {
+pub fn extract_session_tokens(jar: &SignedCookieJar) -> Option<(String, String)> {
     let cookie = jar.get(SESSION_COOKIE_NAME)?;
-    let (user_id, exp_str) = cookie.value().split_once('|')?;
-    let exp_ts: i64 = exp_str.parse().ok()?;
-    if user_id.is_empty() || exp_ts <= Utc::now().timestamp() {
+    let mut parts = cookie.value().split('|');
+    let user_id = parts.next()?;
+    let session_id = parts.next()?;
+    let exp_str = parts.next()?;
+    if parts.next().is_some() {
         return None;
     }
-    Some(user_id.to_string())
+    let exp_ts: i64 = exp_str.parse().ok()?;
+    if user_id.is_empty() || session_id.is_empty() || exp_ts <= Utc::now().timestamp() {
+        return None;
+    }
+    Some((user_id.to_string(), session_id.to_string()))
+}
+
+pub async fn resolve_session(
+    db: &Database,
+    jar: &SignedCookieJar,
+) -> Result<Option<(UserPublic, String)>, AuthError> {
+    let Some((user_id, session_id)) = extract_session_tokens(jar) else {
+        return Ok(None);
+    };
+
+    let Some(session) = db.find_session(&session_id).await? else {
+        return Ok(None);
+    };
+    if session.user_id != user_id || session.expires_at <= Utc::now() {
+        return Ok(None);
+    }
+
+    let user = db.find_user_by_id(&user_id).await?;
+    Ok(user.map(|u| {
+        (
+            UserPublic {
+                id: u.id,
+                username: u.username,
+            },
+            session_id,
+        )
+    }))
 }
 
 pub async fn resolve_session_user(
     db: &Database,
     jar: &SignedCookieJar,
 ) -> Result<Option<UserPublic>, AuthError> {
-    let Some(user_id) = extract_session_user_id(jar) else {
-        return Ok(None);
-    };
-
-    let user = db.find_user_by_id(&user_id).await?;
-    Ok(user.map(|u| UserPublic {
-        id: u.id,
-        username: u.username,
-    }))
+    Ok(resolve_session(db, jar).await?.map(|(user, _)| user))
 }
 
-pub async fn require_session_user(
+pub async fn require_session(
     db: &Database,
     jar: &SignedCookieJar,
-) -> Result<UserPublic, AuthError> {
-    resolve_session_user(db, jar)
-        .await?
-        .ok_or(AuthError::Unauthorized)
+) -> Result<(UserPublic, String), AuthError> {
+    resolve_session(db, jar).await?.ok_or(AuthError::Unauthorized)
+}
+
+/// Extractor requiring a valid signed and active (non-revoked) session.
+#[derive(Debug, Clone)]
+pub struct AuthSession {
+    pub user: UserPublic,
+    pub session_id: String,
+}
+
+impl<S> FromRequestParts<S> for AuthSession
+where
+    S: Send + Sync,
+    AuthState: FromRef<S>,
+    Key: FromRef<S>,
+{
+    type Rejection = AuthError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let jar = SignedCookieJar::<Key>::from_request_parts(parts, state)
+            .await
+            .map_err(|_| AuthError::Unauthorized)?;
+        let auth_state = AuthState::from_ref(state);
+        let (user, session_id) = require_session(&auth_state.db, &jar).await?;
+        Ok(Self { user, session_id })
+    }
 }
 
 /// Extractor that requires a valid signed session cookie and resolves the user from DB.
@@ -321,39 +442,38 @@ where
     type Rejection = AuthError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let jar = SignedCookieJar::<Key>::from_request_parts(parts, state)
-            .await
-            .map_err(|_| AuthError::Unauthorized)?;
-        let auth_state = AuthState::from_ref(state);
-        let user = require_session_user(&auth_state.db, &jar).await?;
-        Ok(Self(user))
+        let session = AuthSession::from_request_parts(parts, state).await?;
+        Ok(Self(session.user))
     }
 }
 
-/// Non-panicking extractor for client IP (works with or without `ConnectInfo`).
+/// Non-panicking extractor for client IP. Only trusts `X-Forwarded-For` when `trust_proxy` is enabled.
 #[derive(Debug, Clone)]
 pub struct ClientIp(pub String);
 
 impl<S> FromRequestParts<S> for ClientIp
 where
     S: Send + Sync,
+    AuthState: FromRef<S>,
 {
     type Rejection = std::convert::Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        if let Some(ConnectInfo(addr)) = parts.extensions.get::<ConnectInfo<SocketAddr>>() {
-            return Ok(Self(addr.ip().to_string()));
-        }
-
-        if let Some(forwarded) = parts
-            .headers
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.split(',').next())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let trust_proxy = AuthState::from_ref(state).trust_proxy;
+        if trust_proxy
+            && let Some(forwarded) = parts
+                .headers
+                .get("x-forwarded-for")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.split(',').next())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
         {
             return Ok(Self(forwarded.to_string()));
+        }
+
+        if let Some(ConnectInfo(addr)) = parts.extensions.get::<ConnectInfo<SocketAddr>>() {
+            return Ok(Self(addr.ip().to_string()));
         }
 
         Ok(Self("local".to_string()))
@@ -371,14 +491,20 @@ struct AuthUserResponse {
     user: Option<UserPublic>,
 }
 
+fn has_forbidden_username_char(ch: char) -> bool {
+    ch.is_control() || matches!(ch, '<' | '>' | '&' | '"' | '\'' | '/' | '\\')
+}
+
 fn validate_credentials(username: &str, password: &str) -> Result<String, AuthError> {
     let trimmed = username.trim();
     let username_len = trimmed.chars().count();
     if !(2..=24).contains(&username_len) {
         return Err(AuthError::Validation("用户名长度需在 2 到 24 个字符之间".to_string()));
     }
-    if trimmed.chars().any(char::is_control) {
-        return Err(AuthError::Validation("用户名包含非法控制字符".to_string()));
+    if trimmed.chars().any(has_forbidden_username_char) {
+        return Err(AuthError::Validation(
+            "用户名不能包含控制字符或 < > & \" ' / \\ 等特殊符号".to_string(),
+        ));
     }
     let password_len = password.chars().count();
     if password_len < 4 {
@@ -403,11 +529,27 @@ where
         .route("/api/auth/me", get(me))
 }
 
+async fn create_user_session(db: &Database, user_id: &str) -> Result<String, AuthError> {
+    let session_id = Uuid::new_v4().to_string();
+    let session = SessionRecord {
+        id: session_id.clone(),
+        user_id: user_id.to_string(),
+        expires_at: Utc::now() + ChronoDuration::days(SESSION_TTL_DAYS),
+    };
+    db.create_session(&session).await?;
+    Ok(session_id)
+}
+
 async fn register(
     State(auth): State<AuthState>,
+    ClientIp(ip): ClientIp,
     jar: SignedCookieJar,
     Json(req): Json<CredentialsRequest>,
 ) -> Result<(SignedCookieJar, Json<AuthUserResponse>), AuthError> {
+    if !auth.register_limiter.check_and_record(&format!("reg:{ip}")) {
+        return Err(AuthError::RateLimited);
+    }
+
     let username = validate_credentials(&req.username, &req.password)?;
     let password_hash = hash_password(req.password).await?;
 
@@ -423,7 +565,8 @@ async fn register(
         other => AuthError::Db(other),
     })?;
 
-    let jar = jar.add(make_session_cookie(&user.id));
+    let session_id = create_user_session(&auth.db, &user.id).await?;
+    let jar = jar.add(make_session_cookie(&user.id, &session_id, auth.cookie_secure));
     Ok((
         jar,
         Json(AuthUserResponse {
@@ -452,6 +595,9 @@ async fn login(
     }
 
     let Some(user) = auth.db.find_user_by_username(trimmed).await? else {
+        if !auth.dummy_hash.is_empty() {
+            let _ = verify_password(req.password, (*auth.dummy_hash).clone()).await;
+        }
         auth.rate_limiter.record_failure(&ip, trimmed);
         return Err(AuthError::InvalidCredentials);
     };
@@ -462,7 +608,8 @@ async fn login(
         return Err(AuthError::InvalidCredentials);
     }
 
-    let jar = jar.add(make_session_cookie(&user.id));
+    let session_id = create_user_session(&auth.db, &user.id).await?;
+    let jar = jar.add(make_session_cookie(&user.id, &session_id, auth.cookie_secure));
     Ok((
         jar,
         Json(AuthUserResponse {
@@ -474,8 +621,15 @@ async fn login(
     ))
 }
 
-async fn logout(jar: SignedCookieJar) -> (SignedCookieJar, Json<serde_json::Value>) {
-    let jar = jar.add(make_logout_cookie());
+async fn logout(
+    State(auth): State<AuthState>,
+    jar: SignedCookieJar,
+) -> (SignedCookieJar, Json<serde_json::Value>) {
+    if let Some((_, session_id)) = extract_session_tokens(&jar) {
+        let _ = auth.db.delete_session(&session_id).await;
+        let _ = auth.logout_tx.send(session_id);
+    }
+    let jar = jar.add(make_logout_cookie(auth.cookie_secure));
     (jar, Json(serde_json::json!({ "ok": true })))
 }
 

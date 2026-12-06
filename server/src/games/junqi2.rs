@@ -14,6 +14,8 @@ use crate::games::{Game, GameError, GameEvent, GameOutcome, Phase, Seat, Viewer}
 pub const SEAT_COUNT: usize = 2;
 pub const HALF_SIZE: usize = 30;
 pub const NODE_COUNT: usize = SEAT_COUNT * HALF_SIZE; // 60 nodes (2 halves of 6x5)
+const MAX_SETUP_ACTIONS_PER_SEAT: u16 = 300;
+const MAX_DRAW_OFFERS_PER_SEAT: u8 = 10;
 
 const CAMP_COORDS: [(usize, usize); 5] = [(1, 1), (1, 3), (2, 2), (3, 1), (3, 3)];
 const HQ_COORDS: [(usize, usize); 2] = [(5, 1), (5, 3)];
@@ -244,6 +246,8 @@ pub struct Junqi2Game {
     total_plies: u32,
     draw_offer_from: Option<Seat>,
     draw_accepted: [bool; SEAT_COUNT],
+    setup_actions: [u16; SEAT_COUNT],
+    draw_offers_made: [u8; SEAT_COUNT],
     outcome: Option<GameOutcome>,
 }
 
@@ -268,6 +272,8 @@ impl Junqi2Game {
             total_plies: 0,
             draw_offer_from: None,
             draw_accepted: [false; SEAT_COUNT],
+            setup_actions: [0; SEAT_COUNT],
+            draw_offers_made: [0; SEAT_COUNT],
             outcome: None,
         };
         for seat in 0..SEAT_COUNT {
@@ -664,6 +670,9 @@ impl Game for Junqi2Game {
                 if self.setup_ready[seat] {
                     return Err(GameError::IllegalMove("setup already confirmed".into()));
                 }
+                if self.setup_actions[seat] >= MAX_SETUP_ACTIONS_PER_SEAT {
+                    return Err(GameError::IllegalMove("setup adjustment limit reached".into()));
+                }
                 if node_a == node_b {
                     return Err(GameError::IllegalMove("cannot swap identical nodes".into()));
                 }
@@ -688,9 +697,11 @@ impl Game for Junqi2Game {
                 validate_setup_placement(seat, node_b, pa.kind)?;
                 self.board[usize::from(node_a)] = Some(pb);
                 self.board[usize::from(node_b)] = Some(pa);
+                self.setup_actions[seat] += 1;
+                // Do not emit swapped node IDs so opponents cannot infer piece moves.
                 Ok(vec![GameEvent {
-                    kind: "setup_swapped".into(),
-                    payload: json!({ "seat": seat, "node_a": node_a, "node_b": node_b }),
+                    kind: "setup_updated".into(),
+                    payload: json!({ "seat": seat }),
                 }])
             }
             JunqiAction::LoadPreset { preset } => {
@@ -702,10 +713,15 @@ impl Game for Junqi2Game {
                 if self.setup_ready[seat] {
                     return Err(GameError::IllegalMove("setup already confirmed".into()));
                 }
+                if self.setup_actions[seat] >= MAX_SETUP_ACTIONS_PER_SEAT {
+                    return Err(GameError::IllegalMove("setup adjustment limit reached".into()));
+                }
                 self.apply_preset_unchecked(seat, preset);
+                self.setup_actions[seat] += 1;
+                // Do not broadcast preset name so opponents cannot deduce formation.
                 Ok(vec![GameEvent {
-                    kind: "preset_loaded".into(),
-                    payload: json!({ "seat": seat, "preset": preset }),
+                    kind: "setup_updated".into(),
+                    payload: json!({ "seat": seat }),
                 }])
             }
             JunqiAction::ConfirmSetup => self.handle_confirm_setup(seat, false),
@@ -821,6 +837,10 @@ impl Game for Junqi2Game {
                 if self.draw_offer_from.is_some() {
                     return Err(GameError::IllegalMove("draw offer already pending".into()));
                 }
+                if self.draw_offers_made[seat] >= MAX_DRAW_OFFERS_PER_SEAT {
+                    return Err(GameError::IllegalMove("draw offer limit reached".into()));
+                }
+                self.draw_offers_made[seat] += 1;
                 self.draw_offer_from = Some(seat);
                 self.draw_accepted = [false; SEAT_COUNT];
                 self.draw_accepted[seat] = true;
@@ -896,8 +916,14 @@ impl Game for Junqi2Game {
             };
             let visible =
                 self.phase == Phase::Finished || piece.revealed || my_seat == Some(piece.seat);
+            let public_id = if self.phase == Phase::Setup && !visible {
+                // Mask real setup piece IDs so opponents cannot track setup swaps.
+                1000 + node_id as u16
+            } else {
+                piece.id
+            };
             pieces.push(PieceView {
-                id: piece.id,
+                id: public_id,
                 node_id: node_id as u16,
                 seat: piece.seat,
                 kind: visible.then_some(piece.kind),

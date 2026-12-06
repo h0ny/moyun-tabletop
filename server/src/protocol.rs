@@ -137,6 +137,7 @@ pub enum ClientMessage {
     Start,
     Leave,
     SwitchSeat { seat: Seat },
+    Kick { seat: Seat },
     Rematch,
     Action(Value),
     Ping,

@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
 
-use super::{DbError, MatchRecord, Storage, User};
+use super::{DbError, MatchRecord, MatchSummaryRow, SessionRecord, Storage, User};
 
 #[derive(Debug, Clone)]
 pub struct SqliteStore {
@@ -71,6 +71,95 @@ impl SqliteStore {
 
         row.map(row_to_match_record).transpose()
     }
+
+    pub async fn save_match_record_with_meta(
+        &self,
+        record: &MatchRecord,
+        allow_spectators: bool,
+        step_count: usize,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            "INSERT INTO match_records \
+             (id, room_code, game_type, players_json, outcome_json, steps_json, step_count, allow_spectators, finished_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&record.id)
+        .bind(&record.room_code)
+        .bind(&record.game_type)
+        .bind(&record.players_json)
+        .bind(&record.outcome_json)
+        .bind(&record.steps_json)
+        .bind(step_count as i64)
+        .bind(allow_spectators)
+        .bind(record.finished_at.to_rfc3339())
+        .execute(&self.pool)
+        .await?;
+
+        Ok(())
+    }
+
+    pub async fn list_match_summaries(&self, limit: i64) -> Result<Vec<MatchSummaryRow>, DbError> {
+        let rows = sqlx::query(
+            "SELECT id, room_code, game_type, players_json, outcome_json, step_count, \
+                    CASE WHEN step_count IS NULL THEN steps_json ELSE '[]' END AS legacy_steps_json, \
+                    allow_spectators, finished_at \
+             FROM match_records \
+             ORDER BY finished_at DESC \
+             LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter().map(row_to_match_summary).collect()
+    }
+
+    pub async fn get_match_record_with_visibility(
+        &self,
+        id: &str,
+    ) -> Result<Option<(MatchRecord, bool)>, DbError> {
+        let row = sqlx::query(
+            "SELECT id, room_code, game_type, players_json, outcome_json, steps_json, allow_spectators, finished_at \
+             FROM match_records \
+             WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        row.map(|r| {
+            let allow_spectators: bool = r.try_get("allow_spectators")?;
+            let rec = row_to_match_record(r)?;
+            Ok((rec, allow_spectators))
+        })
+        .transpose()
+    }
+
+    pub async fn create_session(&self, session: &SessionRecord) -> Result<(), DbError> {
+        sqlx::query("INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)")
+            .bind(&session.id)
+            .bind(&session.user_id)
+            .bind(session.expires_at.to_rfc3339())
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn find_session(&self, id: &str) -> Result<Option<SessionRecord>, DbError> {
+        let row = sqlx::query("SELECT id, user_id, expires_at FROM sessions WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.map(row_to_session).transpose()
+    }
+
+    pub async fn delete_session(&self, id: &str) -> Result<(), DbError> {
+        sqlx::query("DELETE FROM sessions WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -122,22 +211,10 @@ impl Storage for SqliteStore {
     }
 
     async fn save_match_record(&self, record: &MatchRecord) -> Result<(), DbError> {
-        sqlx::query(
-            "INSERT INTO match_records \
-             (id, room_code, game_type, players_json, outcome_json, steps_json, finished_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&record.id)
-        .bind(&record.room_code)
-        .bind(&record.game_type)
-        .bind(&record.players_json)
-        .bind(&record.outcome_json)
-        .bind(&record.steps_json)
-        .bind(record.finished_at.to_rfc3339())
-        .execute(&self.pool)
-        .await?;
-
-        Ok(())
+        let step_count = serde_json::from_str::<Vec<serde_json::Value>>(&record.steps_json)
+            .map_or(0, |v| v.len());
+        self.save_match_record_with_meta(record, true, step_count)
+            .await
     }
 
     async fn health_check(&self) -> Result<(), DbError> {
@@ -214,5 +291,36 @@ fn row_to_match_record(row: sqlx::sqlite::SqliteRow) -> Result<MatchRecord, DbEr
         outcome_json: row.try_get("outcome_json")?,
         steps_json: row.try_get("steps_json")?,
         finished_at: parse_rfc3339(&finished_raw)?,
+    })
+}
+
+fn row_to_match_summary(row: sqlx::sqlite::SqliteRow) -> Result<MatchSummaryRow, DbError> {
+    let finished_raw: String = row.try_get("finished_at")?;
+    let stored_count: Option<i64> = row.try_get("step_count")?;
+    let step_count = match stored_count {
+        Some(n) if n >= 0 => n as usize,
+        _ => {
+            let legacy_steps: String = row.try_get("legacy_steps_json")?;
+            serde_json::from_str::<Vec<serde_json::Value>>(&legacy_steps).map_or(0, |v| v.len())
+        }
+    };
+    Ok(MatchSummaryRow {
+        id: row.try_get("id")?,
+        room_code: row.try_get("room_code")?,
+        game_type: row.try_get("game_type")?,
+        players_json: row.try_get("players_json")?,
+        outcome_json: row.try_get("outcome_json")?,
+        step_count,
+        allow_spectators: row.try_get("allow_spectators")?,
+        finished_at: parse_rfc3339(&finished_raw)?,
+    })
+}
+
+fn row_to_session(row: sqlx::sqlite::SqliteRow) -> Result<SessionRecord, DbError> {
+    let expires_raw: String = row.try_get("expires_at")?;
+    Ok(SessionRecord {
+        id: row.try_get("id")?,
+        user_id: row.try_get("user_id")?,
+        expires_at: parse_rfc3339(&expires_raw)?,
     })
 }

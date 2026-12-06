@@ -1,3 +1,4 @@
+import { escapeHtml } from '../core/html';
 import type { JunqiPieceView } from '../core/types';
 
 export interface JunqiTagPreset {
@@ -24,6 +25,8 @@ export const JUNQI_TAG_PRESETS: JunqiTagPreset[] = [
   { short: '已动', label: '已动', group: 'hint' },
   { short: '待定', label: '？', group: 'hint' },
 ];
+
+const VALID_TAG_SHORTS = new Set(JUNQI_TAG_PRESETS.map((p) => p.short));
 
 /**
  * Per-room client-side visual annotation store for hidden opponent/ally Junqi pieces.
@@ -131,7 +134,7 @@ export class JunqiTagManager {
 
     pop.innerHTML = `
       <div class="junqi-tag-popover__head">
-        <span>${teamLabel} · 备注</span>
+        <span>${escapeHtml(teamLabel)} · 备注</span>
         ${
           current
             ? `<button type="button" class="junqi-tag-clear" data-tag-clear="1">清除</button>`
@@ -186,7 +189,7 @@ export class JunqiTagManager {
       const parsed = JSON.parse(raw) as Record<string, string>;
       for (const [k, v] of Object.entries(parsed)) {
         const num = Number(k);
-        if (Number.isFinite(num) && typeof v === 'string' && v.length > 0) {
+        if (Number.isFinite(num) && typeof v === 'string' && VALID_TAG_SHORTS.has(v)) {
           this.tags.set(num, v);
         }
       }

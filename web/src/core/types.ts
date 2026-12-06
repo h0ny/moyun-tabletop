@@ -157,6 +157,7 @@ export type ClientMessage =
   | { type: 'start' }
   | { type: 'leave' }
   | { type: 'switch_seat'; payload: { seat: Seat } }
+  | { type: 'kick'; payload: { seat: Seat } }
   | { type: 'rematch' }
   | { type: 'action'; payload: unknown }
   | { type: 'ping' };
