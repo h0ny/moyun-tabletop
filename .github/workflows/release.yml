@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CARGO_TERM_COLOR: always
-      MACOS_SDK_VERSION: "14.5"
+      MACOS_SDK_VERSION: "11.3"
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - name: Resolve release tag
@@ -69,7 +69,7 @@ jobs:
       - name: Setup Zig
         uses: mlugg/setup-zig@v2
         with:
-          version: 0.14.1
+          version: 0.16.0
 
       - name: Install cargo-zigbuild and cargo-xwin (prebuilt binaries)
         uses: taiki-e/install-action@v2
@@ -92,7 +92,7 @@ jobs:
         if: steps.macos-sdk-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$HOME/.cache/macos-sdk"
-          curl -fsSL "https://github.com/joseluisq/macosx-sdks/releases/download/${MACOS_SDK_VERSION}/MacOSX${MACOS_SDK_VERSION}.sdk.tar.xz" \
+          curl -fsSL "https://github.com/phracker/MacOSX-SDKs/releases/download/${MACOS_SDK_VERSION}/MacOSX${MACOS_SDK_VERSION}.sdk.tar.xz" \
             | tar -xJ -C "$HOME/.cache/macos-sdk"
 
       - name: Cache cargo-xwin Windows CRT/SDK
@@ -108,13 +108,6 @@ jobs:
           npm run build
           npm run lint
 
-      - name: Cross-compile Linux (x86_64 + arm64, glibc 2.31)
-        working-directory: server
-        run: |
-          cargo zigbuild --release --locked \
-            --target x86_64-unknown-linux-gnu.2.31 \
-            --target aarch64-unknown-linux-gnu.2.31
-
       - name: Cross-compile macOS (arm64 + x86_64)
         working-directory: server
         run: |
@@ -128,6 +121,13 @@ jobs:
         run: |
           cargo xwin build --release --locked \
             --target x86_64-pc-windows-msvc
+
+      - name: Cross-compile Linux (x86_64 + arm64, glibc 2.31)
+        working-directory: server
+        run: |
+          cargo zigbuild --release --locked \
+            --target x86_64-unknown-linux-gnu.2.31 \
+            --target aarch64-unknown-linux-gnu.2.31
 
       - name: Package all 5 platform bundles + SHA256SUMS.txt
         shell: bash
