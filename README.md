@@ -77,12 +77,12 @@ git clone <repo-url> && cd game-saas
 
 ## Docker 一键运行
 
-### 方式一：默认 SQLite 模式（零配置）
+### 方式一：SQLite 模式（推荐单机/局域网，零外置依赖）
 
 数据持久化在宿主机 `./data`（含 `game.db` 与 Cookie 签名密钥 `secret.key`）：
 
 ```bash
-docker compose up -d --build
+docker compose --profile sqlite up -d --build
 ```
 
 ### 方式二：无缝启用 PostgreSQL 16
@@ -94,7 +94,7 @@ docker compose --profile postgres up -d --build
 停止并清理容器：
 
 ```bash
-docker compose --profile postgres down
+docker compose --profile sqlite --profile postgres down
 ```
 
 ## 环境变量说明
@@ -118,8 +118,8 @@ docker compose --profile postgres down
 ./scripts/check.sh
 ```
 
-- **Rust 全量测试（`--features fast-test-hash`）**：89 项棋牌引擎单测 + 28 项后端/鉴权/观战/复盘/协议契约与安全回归集成测试（测试专用轻量化 Argon2 参数，生产构建始终保持完整 Argon2id，使全套多账号集成测试耗时控制在数秒内）。
-- **Rust 严格 Clippy**：独立 `target-clippy` 缓存避免与测试争抢构建锁，开启 `--all-targets -- -D warnings`。
+- **Rust 全量测试（`--features fast-test-hash`）**：94 项单元测试 + 29 项后端/鉴权/观战/复盘/协议契约与安全回归集成测试（测试专用轻量化 Argon2 参数，生产构建始终保持完整 Argon2id，使全套多账号集成测试耗时控制在数秒内）。
+- **Rust 严格 Clippy**：独立 `target-clippy` 缓存避免与测试争抢构建锁，开启 `--all-targets --all-features --locked -- -D warnings`。
 - **前端校验与打包**：TypeScript 严格类型检查、`web/scripts/lint-all.mjs`（禁裸原生 `<select>`、强制 `color-scheme: light`、禁 `core/games` 中显式 `any` 与残留 `console.log`、GLB 体积预算 ≤ 800 KB、文档图片链接完整性校验）与 Vite 生产构建。
 
 ## 重新生成 Blender 3D 资产（可选）
@@ -135,7 +135,7 @@ docker compose --profile postgres down
 ```text
 game-saas/
 ├── Dockerfile                  # 三阶段生产镜像（Node + Rust + Debian slim）
-├── docker-compose.yml          # SQLite 默认编排 + PostgreSQL 16 profile
+├── docker-compose.yml          # SQLite 与 PostgreSQL 16 独立 profile 编排
 ├── Makefile                    # start / check / test / lint / docker-* 快捷入口
 ├── scripts/
 │   ├── start.sh                # 一键构建并启动

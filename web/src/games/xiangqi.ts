@@ -238,7 +238,9 @@ export class XiangqiRenderer implements GameRenderer {
             ((mySeat === 0 && isRed) || (mySeat === 1 && !isRed));
 
           piecesSvg.push(`
-            <g class="xq-piece-group" data-row="${r}" data-col="${c}" data-selectable="${canSelectPiece}" data-target="${isTarget}">
+            <g class="xq-piece-group" data-row="${r}" data-col="${c}" data-selectable="${canSelectPiece}" data-target="${isTarget}" ${
+            canSelectPiece || isTarget ? `role="button" tabindex="0"` : ''
+          } aria-label="${piece.side === 'red' ? '红' : '黑'}${pieceChar(piece)}">
               <circle cx="${cx + 1.5}" cy="${cy + 3.2}" r="21.5" fill="rgba(27,25,23,0.26)"/>
               <circle cx="${cx}" cy="${cy}" r="21" fill="url(#xq-piece-face)" stroke="${ringColor}" stroke-width="${
             isSelected ? 2.8 : 1.5
@@ -333,9 +335,9 @@ export class XiangqiRenderer implements GameRenderer {
       animateSealPulse(checkSeal);
     }
 
-    // Bind piece clicks
+    // Bind piece clicks & keyboard activation
     this.root.querySelectorAll<SVGGElement>('.xq-piece-group').forEach((g) => {
-      g.addEventListener('click', () => {
+      const handleTap = () => {
         if (!isMyTurn) return;
         const r = Number(g.dataset.row);
         const c = Number(g.dataset.col);
@@ -344,8 +346,9 @@ export class XiangqiRenderer implements GameRenderer {
 
         if (isTarget && this.selected) {
           const from = this.selected;
-          this.selected = null;
-          this.ctx.sendAction({ action: 'move', from, to: [r, c] });
+          if (this.ctx.sendAction({ action: 'move', from, to: [r, c] })) {
+            this.selected = null;
+          }
           return;
         }
         if (isSelectable) {
@@ -355,6 +358,13 @@ export class XiangqiRenderer implements GameRenderer {
             this.selected = [r, c];
           }
           if (this.lastSnapshot) this.update(this.lastSnapshot);
+        }
+      };
+      g.addEventListener('click', handleTap);
+      g.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleTap();
         }
       });
     });
@@ -366,8 +376,9 @@ export class XiangqiRenderer implements GameRenderer {
         const r = Number(hit.dataset.row);
         const c = Number(hit.dataset.col);
         const from = this.selected;
-        this.selected = null;
-        this.ctx.sendAction({ action: 'move', from, to: [r, c] });
+        if (this.ctx.sendAction({ action: 'move', from, to: [r, c] })) {
+          this.selected = null;
+        }
       };
       hit.addEventListener('click', move);
       hit.addEventListener('keydown', (e) => {

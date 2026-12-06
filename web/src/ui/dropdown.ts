@@ -83,22 +83,25 @@ export class InkDropdown<T extends string = string> {
   setValue(value: T, emit = false): void {
     const idx = this.options.findIndex((o) => o.value === value);
     if (idx === -1) return;
+    const changed = this.currentValue !== value;
     this.currentValue = value;
     this.activeIndex = idx;
     this.syncTriggerLabel();
     this.syncOptionStates();
-    if (emit) {
+    if (emit && changed) {
       this.onChange(value);
     }
   }
 
   setOptions(options: DropdownOption<T>[], value?: T): void {
     this.options = options;
-    if (value !== undefined) {
+    if (value !== undefined && this.options.some((o) => o.value === value)) {
       this.currentValue = value;
     } else if (!this.options.some((o) => o.value === this.currentValue) && this.options[0]) {
       this.currentValue = this.options[0].value;
     }
+    const foundIdx = this.options.findIndex((o) => o.value === this.currentValue);
+    this.activeIndex = this.options.length === 0 ? -1 : Math.max(0, foundIdx);
     this.renderOptions();
     this.syncTriggerLabel();
   }
@@ -116,12 +119,10 @@ export class InkDropdown<T extends string = string> {
   }
 
   private openMenu(): void {
-    if (this.open) return;
+    if (this.open || this.options.length === 0) return;
     this.open = true;
-    this.activeIndex = Math.max(
-      0,
-      this.options.findIndex((o) => o.value === this.currentValue)
-    );
+    const selectedIdx = this.options.findIndex((o) => o.value === this.currentValue);
+    this.activeIndex = Math.max(0, Math.min(this.options.length - 1, selectedIdx));
     this.element.classList.add('ink-dropdown--open');
     this.trigger.setAttribute('aria-expanded', 'true');
     this.menu.hidden = false;
@@ -142,6 +143,19 @@ export class InkDropdown<T extends string = string> {
   }
 
   private handleKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Escape') {
+      if (this.open) {
+        e.preventDefault();
+        this.close(true);
+      }
+      return;
+    }
+    if (e.key === 'Tab') {
+      if (this.open) {
+        this.close(false);
+      }
+      return;
+    }
     if (this.options.length === 0) return;
 
     switch (e.key) {
@@ -198,24 +212,15 @@ export class InkDropdown<T extends string = string> {
         }
         break;
       }
-      case 'Escape': {
-        if (this.open) {
-          e.preventDefault();
-          this.close(true);
-        }
-        break;
-      }
-      case 'Tab': {
-        if (this.open) {
-          this.close(false);
-        }
-        break;
-      }
     }
   }
 
   private selectOption(value: T): void {
     const changed = this.currentValue !== value;
+    const idx = this.options.findIndex((o) => o.value === value);
+    if (idx !== -1) {
+      this.activeIndex = idx;
+    }
     this.currentValue = value;
     this.syncTriggerLabel();
     this.syncOptionStates();

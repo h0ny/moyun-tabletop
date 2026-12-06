@@ -1,3 +1,4 @@
+import { escapeHtml } from '../core/html';
 import type { GameType } from '../core/types';
 import { ICONS } from './icons';
 
@@ -144,10 +145,13 @@ const RULES_BY_GAME: Record<GameType, RuleSpec> = {
 
 export class RulesDrawer {
   private readonly backdrop: HTMLDivElement;
+  private readonly drawerEl: HTMLElement;
   private readonly standardEl: HTMLElement;
   private readonly bodyEl: HTMLDivElement;
   private readonly closeBtn: HTMLButtonElement;
   private readonly onKeydown: (e: KeyboardEvent) => void;
+  private previouslyFocused: HTMLElement | null = null;
+  private pointerStartedOnBackdrop = false;
 
   constructor() {
     this.backdrop = document.createElement('div');
@@ -169,18 +173,43 @@ export class RulesDrawer {
       </aside>
     `;
 
+    this.drawerEl = this.backdrop.querySelector('.drawer') as HTMLElement;
     this.standardEl = this.backdrop.querySelector('[data-role="standard"]') as HTMLElement;
     this.bodyEl = this.backdrop.querySelector('[data-role="body"]') as HTMLDivElement;
     this.closeBtn = this.backdrop.querySelector('[data-role="close"]') as HTMLButtonElement;
 
     this.closeBtn.addEventListener('click', () => this.close());
+    this.backdrop.addEventListener('pointerdown', (e) => {
+      this.pointerStartedOnBackdrop = e.target === this.backdrop;
+    });
     this.backdrop.addEventListener('click', (e) => {
-      if (e.target === this.backdrop) this.close();
+      if (this.pointerStartedOnBackdrop && e.target === this.backdrop) {
+        this.close();
+      }
+      this.pointerStartedOnBackdrop = false;
     });
 
     this.onKeydown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !this.backdrop.hidden) {
+      if (this.backdrop.hidden) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
         this.close();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const focusables = this.drawerEl.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     document.addEventListener('keydown', this.onKeydown);
@@ -189,23 +218,35 @@ export class RulesDrawer {
 
   open(gameType: GameType): void {
     const spec = RULES_BY_GAME[gameType];
-    this.standardEl.textContent = spec.standard;
-    this.bodyEl.innerHTML = spec.sections
-      .map(
-        (sec) => `
-          <section class="rules-section">
-            <h4>${sec.title}</h4>
-            <ul>${sec.items.map((item) => `<li>${item}</li>`).join('')}</ul>
-          </section>
-        `
-      )
-      .join('');
+    if (!spec) {
+      this.standardEl.textContent = '规则暂无记录';
+      this.bodyEl.innerHTML = `<p class="seat-row__tag">暂未收录该棋牌规则。</p>`;
+    } else {
+      this.standardEl.textContent = spec.standard;
+      this.bodyEl.innerHTML = spec.sections
+        .map(
+          (sec) => `
+            <section class="rules-section">
+              <h4>${escapeHtml(sec.title)}</h4>
+              <ul>${sec.items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
+            </section>
+          `
+        )
+        .join('');
+    }
+    this.previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.backdrop.hidden = false;
     this.closeBtn.focus();
   }
 
   close(): void {
+    if (this.backdrop.hidden) return;
     this.backdrop.hidden = true;
+    if (this.previouslyFocused && document.contains(this.previouslyFocused)) {
+      this.previouslyFocused.focus();
+    }
+    this.previouslyFocused = null;
   }
 
   dispose(): void {

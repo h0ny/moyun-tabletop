@@ -50,7 +50,21 @@ function createRenderer(
       return new JunqiRenderer(stage, ctx);
     case 'junqi2':
       return new Junqi2Renderer(stage, ctx);
+    default: {
+      const exhaustive: never = gameType;
+      throw new Error(`Unsupported replay game type: ${String(exhaustive)}`);
+    }
   }
+}
+
+function formatReplayPlayerTag(detail: MatchReplayDetail, seat: Seat): string {
+  const score = detail.outcome.scores?.[seat];
+  if (score !== undefined) {
+    return `${score > 0 ? '+' : ''}${score} 分`;
+  }
+  if (detail.outcome.voided) return '作废';
+  if (detail.outcome.is_draw) return '和';
+  return detail.outcome.winners.includes(seat) ? '胜' : '负';
 }
 
 export class ReplayController {
@@ -62,10 +76,26 @@ export class ReplayController {
   private playing = false;
   private speed = 1;
   private playTimer: number | null = null;
+  private disposed = false;
 
   constructor(matchId: string) {
     this.matchId = matchId;
   }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.stopPlay();
+    this.renderer?.destroy();
+    this.renderer = null;
+    this.rulesDrawer.dispose();
+    document.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('pagehide', this.handlePageHide);
+  }
+
+  private readonly handlePageHide = (): void => {
+    this.dispose();
+  };
 
   async start(): Promise<void> {
     const app = document.getElementById('room-app');
@@ -142,6 +172,7 @@ export class ReplayController {
     this.renderStep(0);
 
     document.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('pagehide', this.handlePageHide);
   }
 
   private mountLayout(detail: MatchReplayDetail): void {
@@ -149,15 +180,17 @@ export class ReplayController {
     if (!body) return;
 
     const total = Math.max(0, detail.steps.length - 1);
-    const winnersText = detail.outcome.is_draw
-      ? '和局'
-      : detail.outcome.winners
-          .map((s) => this.getSeatName(s))
-          .join('、') + ' 胜出';
+    let winnersText = '和局';
+    if (detail.outcome.voided) {
+      winnersText = '本局作废';
+    } else if (!detail.outcome.is_draw) {
+      const names = detail.outcome.winners.map((s) => this.getSeatName(s));
+      winnersText = names.length > 0 ? `${names.join('、')} 胜出` : '对局结束';
+    }
 
     body.innerHTML = `
-      <div class="board-stage" style="gap:var(--space-4);">
-        <div id="replay-stage-root" style="width:100%;display:flex;flex-direction:column;align-items:center;"></div>
+      <div class="board-stage replay-board-stage">
+        <div id="replay-stage-root" class="replay-stage-root"></div>
         <div class="replay-bar" role="region" aria-label="重放控制">
           <div class="replay-bar__controls">
             <button type="button" class="btn btn--secondary btn--sm" id="rp-first" title="首步 (Home)">|&lt;</button>
@@ -190,20 +223,12 @@ export class ReplayController {
           <div class="replay-players">
             ${detail.players
               .map((p) => {
-                const won = detail.outcome.winners.includes(p.seat);
-                const score = detail.outcome.scores?.[p.seat];
-                const tag =
-                  score !== undefined
-                    ? `${score > 0 ? '+' : ''}${score} 分`
-                    : detail.outcome.is_draw
-                      ? '和'
-                      : won
-                        ? '胜'
-                        : '负';
+                const won = !detail.outcome.voided && detail.outcome.winners.includes(p.seat);
+                const tag = formatReplayPlayerTag(detail, p.seat);
                 return `
                   <div class="seat-row ${won ? 'seat-row--active' : ''}">
                     <span class="seat-row__name">${p.seat + 1} · ${escapeHtml(p.username || `席位 ${p.seat + 1}`)}</span>
-                    <span class="font-mono" style="font-size:var(--text-xs);">${tag}</span>
+                    <span class="font-mono replay-player-tag">${escapeHtml(tag)}</span>
                   </div>
                 `;
               })
@@ -238,12 +263,10 @@ export class ReplayController {
     const stageRoot = document.getElementById('replay-stage-root');
     if (stageRoot) {
       if (detail.steps.length === 0) {
-        stageRoot.innerHTML = `<div class="sidebar-card"><p style="margin:0;color:var(--ink-600);font-size:var(--text-sm);">无步骤记录</p></div>`;
+        stageRoot.innerHTML = `<div class="sidebar-card"><p class="replay-empty-msg">无步骤记录</p></div>`;
       } else {
         const ctx: GameRendererContext = {
-          sendAction: () => {
-            // Strictly read-only replay mode
-          },
+          sendAction: (): boolean => false,
           getSeatName: (seat) => this.getSeatName(seat),
         };
         this.renderer = createRenderer(stageRoot, detail.game_type, ctx);
@@ -398,7 +421,17 @@ export class ReplayController {
   }
 
   private readonly handleKeyDown = (ev: KeyboardEvent): void => {
-    if (!this.detail) return;
+    if (this.disposed || !this.detail) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const target = ev.target as HTMLElement | null;
+    if (
+      target &&
+      (target.isContentEditable ||
+        ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(target.tagName) ||
+        Boolean(target.closest('[role="dialog"], .rules-drawer--open')))
+    ) {
+      return;
+    }
     if (ev.key === 'ArrowLeft') {
       ev.preventDefault();
       this.stopPlay();
@@ -407,7 +440,7 @@ export class ReplayController {
       ev.preventDefault();
       this.stopPlay();
       this.renderStep(this.stepIdx + 1);
-    } else if (ev.key === ' ') {
+    } else if (ev.key === ' ' && !ev.repeat) {
       ev.preventDefault();
       this.togglePlay();
     } else if (ev.key === 'Home') {

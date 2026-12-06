@@ -30,6 +30,7 @@ interface PieceRig {
   root: THREE.Object3D;
   basePosition: THREE.Vector3;
   baseRotation: THREE.Euler;
+  baseScale: THREE.Vector3;
   phaseOffset: number;
   highlightColor: THREE.Color;
   emissiveMaterials: THREE.MeshStandardMaterial[];
@@ -53,9 +54,52 @@ async function loadModelWithFallback(
   try {
     const gltf = await loader.loadAsync(url);
     return gltf.scene;
-  } catch {
+  } catch (err) {
+    console.warn(`[lobby3d] Failed to load model ${url}, falling back to procedural geometry`, err);
     return fallbackFactory();
   }
+}
+
+function attachResponsiveLifecycle(opts: {
+  container: HTMLElement;
+  renderer: THREE.WebGLRenderer;
+  camera: THREE.PerspectiveCamera;
+  particles: { points: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> };
+  onVisibility: (visible: boolean) => void;
+  onAfterResize?: () => void;
+}): () => void {
+  const handleResize = () => {
+    const { width, height } = getContainerSize(opts.container);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    opts.renderer.setPixelRatio(dpr);
+    opts.camera.aspect = width / height;
+    opts.camera.updateProjectionMatrix();
+    opts.renderer.setSize(width, height, false);
+    opts.particles.points.material.uniforms.uPixelRatio.value = dpr;
+    opts.onAfterResize?.();
+  };
+
+  const onVisibilityChange = () => {
+    opts.onVisibility(document.visibilityState !== 'hidden');
+  };
+
+  window.addEventListener('resize', handleResize, { passive: true });
+  document.addEventListener('visibilitychange', onVisibilityChange);
+
+  let resizeObserver: ResizeObserver | null = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => handleResize());
+    resizeObserver.observe(opts.container);
+  }
+
+  return () => {
+    window.removeEventListener('resize', handleResize);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    if (resizeObserver) {
+      resizeObserver.disconnect();
+      resizeObserver = null;
+    }
+  };
 }
 
 function getContainerSize(container: HTMLElement): { width: number; height: number } {
@@ -107,8 +151,8 @@ export async function mountLobby3D(container: HTMLElement): Promise<Lobby3DContr
 
   const reducedMotion = prefersReducedMotion();
   const scene = new THREE.Scene();
-  const envTexture = createStudioEnvironment(renderer);
-  scene.environment = envTexture;
+  const envTarget = createStudioEnvironment(renderer);
+  scene.environment = envTarget.texture;
   scene.environmentIntensity = 0.72;
   setupXuanLighting(scene, true);
 
@@ -183,6 +227,7 @@ export async function mountLobby3D(container: HTMLElement): Promise<Lobby3DContr
       root: node,
       basePosition: node.position.clone(),
       baseRotation: node.rotation.clone(),
+      baseScale: node.scale.clone(),
       phaseOffset: idx * 1.57,
       highlightColor: new THREE.Color(PIECE_HIGHLIGHT_COLORS[key]),
       emissiveMaterials,
@@ -236,6 +281,7 @@ export async function mountLobby3D(container: HTMLElement): Promise<Lobby3DContr
         rig.basePosition.z,
       );
       rig.root.rotation.copy(rig.baseRotation);
+      rig.root.scale.copy(rig.baseScale);
       for (const mat of rig.emissiveMaterials) {
         if (isFocused) {
           mat.emissive.copy(rig.highlightColor);
@@ -319,7 +365,7 @@ export async function mountLobby3D(container: HTMLElement): Promise<Lobby3DContr
       );
 
       const scaleBoost = 1.0 + rig.currentLift * 0.34;
-      rig.root.scale.setScalar(scaleBoost);
+      rig.root.scale.copy(rig.baseScale).multiplyScalar(scaleBoost);
 
       for (const mat of rig.emissiveMaterials) {
         if (rig.currentGlow > 0.005) {
@@ -374,20 +420,30 @@ export async function mountLobby3D(container: HTMLElement): Promise<Lobby3DContr
     renderer.render(scene, camera);
   };
 
+  const flushTransition = () => {
+    transitionActive = false;
+    const resolve = transitionResolver;
+    transitionResolver = null;
+    if (resolve) resolve();
+  };
+
   const syncLoopState = () => {
     if (disposed) return;
     if (!enabled) {
+      flushTransition();
       renderer.setAnimationLoop(null);
       renderer.domElement.style.display = 'none';
       return;
     }
     renderer.domElement.style.display = 'block';
     if (reducedMotion) {
+      flushTransition();
       renderer.setAnimationLoop(null);
       renderSingleFrame();
       return;
     }
     if (!isVisible) {
+      flushTransition();
       renderer.setAnimationLoop(null);
       return;
     }
@@ -414,35 +470,21 @@ export async function mountLobby3D(container: HTMLElement): Promise<Lobby3DContr
     hoveredKey = null;
   };
 
-  const onVisibilityChange = () => {
-    isVisible = document.visibilityState !== 'hidden';
-    syncLoopState();
-  };
-
-  const handleResize = () => {
-    if (disposed) return;
-    const { width, height } = getContainerSize(container);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    renderer.setPixelRatio(dpr);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    renderer.setSize(width, height, false);
-    particles.points.material.uniforms.uPixelRatio.value = dpr;
-    if (reducedMotion && enabled) {
-      renderSingleFrame();
-    }
-  };
-
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   window.addEventListener('pointerleave', onPointerLeave, { passive: true });
-  window.addEventListener('resize', handleResize, { passive: true });
-  document.addEventListener('visibilitychange', onVisibilityChange);
-
-  let resizeObserver: ResizeObserver | null = null;
-  if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => handleResize());
-    resizeObserver.observe(container);
-  }
+  const detachLifecycle = attachResponsiveLifecycle({
+    container,
+    renderer,
+    camera,
+    particles,
+    onVisibility: (visible) => {
+      isVisible = visible;
+      syncLoopState();
+    },
+    onAfterResize: () => {
+      if (!disposed && reducedMotion && enabled) renderSingleFrame();
+    },
+  });
 
   // Start rendering
   syncLoopState();
@@ -482,25 +524,16 @@ export async function mountLobby3D(container: HTMLElement): Promise<Lobby3DContr
     dispose() {
       if (disposed) return;
       disposed = true;
-      if (transitionResolver) {
-        transitionResolver();
-        transitionResolver = null;
-      }
+      flushTransition();
       renderer.setAnimationLoop(null);
-
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerleave', onPointerLeave);
-      window.removeEventListener('resize', handleResize);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      if (resizeObserver) {
-        resizeObserver.disconnect();
-        resizeObserver = null;
-      }
+      detachLifecycle();
 
       particles.dispose();
       contactShadow.dispose();
       disposeObject3D(stageGroup);
-      envTexture.dispose();
+      envTarget.dispose();
       scene.environment = null;
       scene.clear();
 
@@ -527,8 +560,8 @@ export async function mountVictoryScroll(
 
   const reducedMotion = prefersReducedMotion();
   const scene = new THREE.Scene();
-  const envTexture = createStudioEnvironment(renderer);
-  scene.environment = envTexture;
+  const envTarget = createStudioEnvironment(renderer);
+  scene.environment = envTarget.texture;
   scene.environmentIntensity = 0.78;
   setupXuanLighting(scene, false);
 
@@ -616,31 +649,19 @@ export async function mountVictoryScroll(
     renderer.setAnimationLoop(animate);
   };
 
-  const onVisibilityChange = () => {
-    isVisible = document.visibilityState !== 'hidden';
-    syncLoop();
-  };
-
-  const handleResize = () => {
-    if (disposed) return;
-    const { width, height } = getContainerSize(container);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    renderer.setPixelRatio(dpr);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    renderer.setSize(width, height, false);
-    particles.points.material.uniforms.uPixelRatio.value = dpr;
-    if (reducedMotion) renderFrame(1.0);
-  };
-
-  window.addEventListener('resize', handleResize, { passive: true });
-  document.addEventListener('visibilitychange', onVisibilityChange);
-
-  let resizeObserver: ResizeObserver | null = null;
-  if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => handleResize());
-    resizeObserver.observe(container);
-  }
+  const detachLifecycle = attachResponsiveLifecycle({
+    container,
+    renderer,
+    camera,
+    particles,
+    onVisibility: (visible) => {
+      isVisible = visible;
+      syncLoop();
+    },
+    onAfterResize: () => {
+      if (!disposed && reducedMotion) renderFrame(1.0);
+    },
+  });
 
   syncLoop();
 
@@ -649,16 +670,11 @@ export async function mountVictoryScroll(
       if (disposed) return;
       disposed = true;
       renderer.setAnimationLoop(null);
-      window.removeEventListener('resize', handleResize);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      if (resizeObserver) {
-        resizeObserver.disconnect();
-        resizeObserver = null;
-      }
+      detachLifecycle();
 
       particles.dispose();
       disposeObject3D(scrollPivot);
-      envTexture.dispose();
+      envTarget.dispose();
       scene.environment = null;
       scene.clear();
 

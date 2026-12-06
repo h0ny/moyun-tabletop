@@ -123,8 +123,9 @@ impl SlidingWindowLimiter {
     }
 
     pub fn record(&self, key: &str, now: Instant) {
-        if self.attempts.len() >= MAX_LIMITER_BUCKETS {
+        if !self.attempts.contains_key(key) && self.attempts.len() >= MAX_LIMITER_BUCKETS {
             self.prune_expired(now);
+            self.evict_oldest_if_full();
         }
         let mut entry = self.attempts.entry(key.to_string()).or_default();
         let queue = entry.value_mut();
@@ -134,10 +135,17 @@ impl SlidingWindowLimiter {
 
     pub fn check_and_record(&self, key: &str) -> bool {
         let now = Instant::now();
-        if !self.allows(key, now) {
+        if !self.attempts.contains_key(key) && self.attempts.len() >= MAX_LIMITER_BUCKETS {
+            self.prune_expired(now);
+            self.evict_oldest_if_full();
+        }
+        let mut entry = self.attempts.entry(key.to_string()).or_default();
+        let queue = entry.value_mut();
+        prune_queue(queue, now, self.window);
+        if queue.len() >= self.max_attempts {
             return false;
         }
-        self.record(key, now);
+        queue.push_back(now);
         true
     }
 
@@ -150,6 +158,22 @@ impl SlidingWindowLimiter {
             prune_queue(queue, now, self.window);
             !queue.is_empty()
         });
+    }
+
+    fn evict_oldest_if_full(&self) {
+        if self.attempts.len() < MAX_LIMITER_BUCKETS {
+            return;
+        }
+        let mut candidates: Vec<(String, Instant)> = self
+            .attempts
+            .iter()
+            .filter_map(|e| e.value().back().copied().map(|ts| (e.key().clone(), ts)))
+            .collect();
+        candidates.sort_by_key(|(_, ts)| *ts);
+        let to_evict = (self.attempts.len() + 1).saturating_sub(MAX_LIMITER_BUCKETS) + 64;
+        for (k, _) in candidates.into_iter().take(to_evict) {
+            self.attempts.remove(&k);
+        }
     }
 }
 
@@ -168,6 +192,7 @@ fn prune_queue(queue: &mut VecDeque<Instant>, now: Instant, window: Duration) {
 #[derive(Debug)]
 pub struct LoginRateLimiter {
     inner: SlidingWindowLimiter,
+    guard: std::sync::Mutex<()>,
 }
 
 impl Default for LoginRateLimiter {
@@ -180,10 +205,12 @@ impl LoginRateLimiter {
     pub fn new(max_attempts: usize, window: Duration) -> Self {
         Self {
             inner: SlidingWindowLimiter::new(max_attempts, window),
+            guard: std::sync::Mutex::new(()),
         }
     }
 
     pub fn is_allowed(&self, ip: &str, username: &str) -> bool {
+        let _lock = self.guard.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         let ip_key = format!("ip:{ip}");
         let pair_key = format!("pair:{ip}:{}", username.trim().to_lowercase());
@@ -191,6 +218,7 @@ impl LoginRateLimiter {
     }
 
     pub fn record_failure(&self, ip: &str, username: &str) {
+        let _lock = self.guard.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         let ip_key = format!("ip:{ip}");
         let pair_key = format!("pair:{ip}:{}", username.trim().to_lowercase());
@@ -199,10 +227,15 @@ impl LoginRateLimiter {
     }
 
     pub fn check_and_record(&self, ip: &str, username: &str) -> bool {
-        if !self.is_allowed(ip, username) {
+        let _lock = self.guard.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        let ip_key = format!("ip:{ip}");
+        let pair_key = format!("pair:{ip}:{}", username.trim().to_lowercase());
+        if !(self.inner.allows(&ip_key, now) && self.inner.allows(&pair_key, now)) {
             return false;
         }
-        self.record_failure(ip, username);
+        self.inner.record(&ip_key, now);
+        self.inner.record(&pair_key, now);
         true
     }
 }
@@ -278,16 +311,47 @@ pub fn load_or_create_secret_key(data_dir: &Path) -> Result<Key, AuthError> {
 
     let mut secret = [0u8; SECRET_KEY_LEN];
     ArgonOsRng.fill_bytes(&mut secret);
-    std::fs::write(&key_path, secret)?;
 
+    let mut create_opts = std::fs::OpenOptions::new();
+    create_opts.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600))?;
+        use std::os::unix::fs::OpenOptionsExt;
+        create_opts.mode(0o600);
+    }
+
+    use std::io::Write;
+    match create_opts.open(&key_path) {
+        Ok(mut file) => {
+            file.write_all(&secret)?;
+            file.sync_all()?;
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            let bytes = std::fs::read(&key_path)?;
+            if bytes.len() >= SECRET_KEY_LEN {
+                return Ok(Key::from(&bytes));
+            }
+            let tmp_path = data_dir.join(format!("secret.key.tmp.{}", Uuid::new_v4()));
+            let mut tmp_opts = std::fs::OpenOptions::new();
+            tmp_opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                tmp_opts.mode(0o600);
+            }
+            let mut tmp_file = tmp_opts.open(&tmp_path)?;
+            tmp_file.write_all(&secret)?;
+            tmp_file.sync_all()?;
+            std::fs::rename(&tmp_path, &key_path)?;
+        }
+        Err(err) => return Err(err.into()),
     }
 
     Ok(Key::from(&secret))
 }
+
+#[cfg(all(feature = "fast-test-hash", not(debug_assertions)))]
+compile_error!("The `fast-test-hash` feature must never be enabled in release builds!");
 
 fn build_argon2() -> Argon2<'static> {
     #[cfg(feature = "fast-test-hash")]

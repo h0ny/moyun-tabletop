@@ -17,8 +17,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let config = AppConfig::from_env();
+    let config = AppConfig::from_env().map_err(std::io::Error::other)?;
     let web_dist_dir = resolve_web_dist_dir(config.web_dist_dir);
+    if !web_dist_dir.join("index.html").is_file() {
+        tracing::warn!(
+            path = %web_dist_dir.display(),
+            "web_dist_dir is missing built assets (index.html); run frontend build if serving UI"
+        );
+    }
 
     let db = Database::connect(&config.database_url).await?;
     db.health_check().await?;
@@ -64,7 +70,9 @@ fn detect_lan_ipv4() -> Ipv4Addr {
     let Ok(socket) = UdpSocket::bind("0.0.0.0:0") else {
         return Ipv4Addr::LOCALHOST;
     };
-    if socket.connect("8.8.8.8:80").is_err() {
+    // UDP connect does not transmit packets; it inspects the OS route table.
+    // Try an RFC1918 peer if external routing is absent (offline LAN).
+    if socket.connect("8.8.8.8:80").is_err() && socket.connect("10.255.255.254:1").is_err() {
         return Ipv4Addr::LOCALHOST;
     }
     match socket.local_addr().map(|addr| addr.ip()) {

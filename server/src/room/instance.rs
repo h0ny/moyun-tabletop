@@ -529,12 +529,17 @@ impl Room {
     }
 
     pub fn handle_rematch(&mut self, conn_id: u64) {
-        let Some(_seat) = self.require_seated_player(conn_id) else {
+        let Some(seat) = self.require_seated_player(conn_id) else {
             return;
         };
 
         if self.status != RoomStatus::Finished {
             self.send_error(conn_id, "invalid_state", "只有已结束的房间才能再来一局");
+            return;
+        }
+
+        if self.seats[seat].user_id.as_deref() != Some(self.host_user_id.as_str()) {
+            self.send_error(conn_id, "not_host", "只有房主可以发起再来一局");
             return;
         }
 
@@ -552,6 +557,38 @@ impl Room {
 
         if self.status != RoomStatus::Playing {
             self.send_error(conn_id, "invalid_state", "当前未在对局中");
+            return None;
+        }
+
+        // Flush clock before applying the move so an expired player cannot beat the 500ms ticker
+        // or earn Fischer increment on an overdue turn.
+        let (pre_phase, pre_active) = {
+            let Some(engine) = self.game.as_ref() else {
+                self.send_error(conn_id, "invalid_state", "对局尚未初始化");
+                return None;
+            };
+            (engine.phase(), engine.active_timer_seats())
+        };
+        let timed_out = self.clock.tick(pre_phase, &pre_active);
+        let mut timeout_record = None;
+        let mut actor_timed_out = false;
+        for expired_seat in timed_out {
+            if expired_seat == seat {
+                actor_timed_out = true;
+            }
+            if self.status != RoomStatus::Playing {
+                break;
+            }
+            if let Some(rec) = self.apply_turn_timeout(expired_seat) {
+                timeout_record = Some(rec);
+            }
+        }
+        if timeout_record.is_some() || self.status != RoomStatus::Playing {
+            self.send_error(conn_id, "turn_timed_out", "操作已超时，本局已结束");
+            return timeout_record;
+        }
+        if actor_timed_out {
+            self.send_error(conn_id, "turn_timed_out", "当前回合已超时");
             return None;
         }
 
@@ -990,7 +1027,16 @@ impl Room {
     fn require_seated_player(&self, conn_id: u64) -> Option<Seat> {
         let conn = self.connections.get(&conn_id)?;
         match conn.viewer {
-            Viewer::Player { seat } => Some(seat),
+            Viewer::Player { seat } => {
+                if self.seats.get(seat).and_then(|s| s.user_id.as_deref())
+                    == Some(conn.user_id.as_str())
+                {
+                    Some(seat)
+                } else {
+                    self.send_error(conn_id, "not_seated", "当前未坐在该座位");
+                    None
+                }
+            }
             Viewer::Spectator => {
                 self.send_error(conn_id, "spectator_readonly", "观战模式不可执行此操作");
                 None
@@ -1186,5 +1232,60 @@ fn summarize_replay_step(
             }
         }
         _ => format!("{who} 执行操作"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expired_turn_action_triggers_timeout_instead_of_fischer_increment() {
+        let host = UserPublic {
+            id: "u0".to_string(),
+            username: "Alice".to_string(),
+        };
+        let guest = UserPublic {
+            id: "u1".to_string(),
+            username: "Bob".to_string(),
+        };
+        let timer = TimerConfig {
+            per_move_secs: Some(30),
+            total_secs: Some(60),
+            increment_secs: Some(10),
+            setup_secs: None,
+        };
+        let mut room = Room::new(
+            RoomConfig {
+                id: "r1".to_string(),
+                code: "ABCD".to_string(),
+                name: "Clock Flush Test".to_string(),
+                game_type: GameType::Gomoku,
+                timer,
+                allow_spectators: true,
+                pause_grace: Duration::from_secs(180),
+                empty_ttl: Duration::from_secs(120),
+            },
+            host.clone(),
+        );
+        let (tx0, _rx0) = mpsc::channel(32);
+        let (tx1, _rx1) = mpsc::channel(32);
+        room.join_seat(&guest).unwrap();
+        let (c0, _) = room.register_connection(&host, false, tx0).unwrap();
+        let (c1, _) = room.register_connection(&guest, false, tx1).unwrap();
+        room.handle_ready(c1, true);
+        room.handle_start(c0);
+        assert_eq!(room.status, RoomStatus::Playing);
+
+        // Expire seat 0's turn clock right before seat 0 sends an overdue move.
+        room.clock.force_turn_zero_for_test(0);
+        let persisted = room
+            .handle_action(c0, json!({ "action": "place", "row": 7, "col": 7 }))
+            .expect("overdue move must finish game via timeout");
+        assert_eq!(room.status, RoomStatus::Finished);
+        let outcome = room.outcome.as_ref().expect("outcome");
+        assert_eq!(outcome.winners, vec![1]);
+        assert_eq!(outcome.reason, "timeout");
+        assert_eq!(persisted.record.room_code, "ABCD");
     }
 }

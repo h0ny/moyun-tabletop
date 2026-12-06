@@ -482,6 +482,8 @@ impl Junqi2Game {
             reason: reason.to_string(),
             scores: None,
         };
+        self.draw_offer_from = None;
+        self.draw_accepted = [false; SEAT_COUNT];
         self.phase = Phase::Finished;
         self.current_turn = None;
         self.outcome = Some(outcome.clone());
@@ -506,6 +508,8 @@ impl Junqi2Game {
             reason: reason.to_string(),
             scores: None,
         };
+        self.draw_offer_from = None;
+        self.draw_accepted = [false; SEAT_COUNT];
         self.phase = Phase::Finished;
         self.current_turn = None;
         self.outcome = Some(outcome.clone());
@@ -1122,5 +1126,19 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn finish_clears_pending_draw_offer() {
+        let mut game = Junqi2Game::new();
+        game.apply(0, JunqiAction::ConfirmSetup).unwrap();
+        game.apply(1, JunqiAction::ConfirmSetup).unwrap();
+        game.apply(0, JunqiAction::OfferDraw).unwrap();
+        assert_eq!(game.draw_offer_from, Some(0));
+
+        game.apply(1, JunqiAction::Surrender).unwrap();
+        assert_eq!(game.phase(), Phase::Finished);
+        assert_eq!(game.draw_offer_from, None);
+        assert_eq!(game.draw_accepted, [false; SEAT_COUNT]);
     }
 }

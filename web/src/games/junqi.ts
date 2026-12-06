@@ -173,9 +173,20 @@ export class JunqiRenderer implements GameRenderer {
   update(snapshot: RoomSnapshot, _events?: GameEvent[]): void {
     this.lastSnapshot = snapshot;
     const view = snapshot.game as JunqiView | null;
-    if (!view) return;
+    if (!view) {
+      this.selectedNode = null;
+      this.lastBattlePly = -1;
+      this.tags?.closePopover();
+      this.root.innerHTML = '';
+      return;
+    }
 
     const tags = this.ensureTags(snapshot.id);
+    if (view.stage === 'setup' && view.total_plies === 0 && this.lastBattlePly !== -1) {
+      this.selectedNode = null;
+      this.lastBattlePly = -1;
+      tags.clearAll();
+    }
     tags.syncWithPieces(view.pieces);
 
     const mySeat = view.my_seat;
@@ -398,22 +409,20 @@ export class JunqiRenderer implements GameRenderer {
       ? `<span class="badge badge--playing">${escapeHtml(battleOutcomeText(view.last_battle.outcome))}</span>`
       : '';
 
+    const statusLabel = isSetup
+      ? '点击两子互换'
+      : isMyTurn
+        ? '轮到你'
+        : view.current_turn !== null
+          ? `轮到 ${escapeHtml(this.ctx.getSeatName(view.current_turn))}`
+          : '已终局';
+
     this.root.innerHTML = `
       ${drawBanner}
       <div class="game-toolbar">
         <div class="game-toolbar__status">
           <span class="seal-stamp">${isSetup ? '布阵' : isPlaying ? '对弈' : '终局'}</span>
-          ${
-            isSetup
-              ? `<span>点击两子互换</span>`
-              : `<span>${
-                  isMyTurn
-                    ? '轮到你'
-                    : view.current_turn !== null
-                      ? `轮到 ${escapeHtml(this.ctx.getSeatName(view.current_turn))}`
-                      : '已终局'
-                }</span>`
-          }
+          <span>${statusLabel}</span>
           ${isPlaying ? `<span class="badge badge--neutral">${view.total_plies} 步 · 无吃子 ${view.no_capture_plies}/70</span>` : ''}
           ${battleBadge}
         </div>
@@ -468,8 +477,9 @@ export class JunqiRenderer implements GameRenderer {
             if (this.lastSnapshot) this.update(this.lastSnapshot);
           } else {
             const nodeA = this.selectedNode;
-            this.selectedNode = null;
-            this.ctx.sendAction({ action: 'swap_setup', node_a: nodeA, node_b: nodeId });
+            if (this.ctx.sendAction({ action: 'swap_setup', node_a: nodeA, node_b: nodeId })) {
+              this.selectedNode = null;
+            }
           }
           return;
         }
@@ -480,8 +490,9 @@ export class JunqiRenderer implements GameRenderer {
 
         if (isTarget && this.selectedNode !== null) {
           const from = this.selectedNode;
-          this.selectedNode = null;
-          this.ctx.sendAction({ action: 'move', from, to: nodeId });
+          if (this.ctx.sendAction({ action: 'move', from, to: nodeId })) {
+            this.selectedNode = null;
+          }
           return;
         }
 

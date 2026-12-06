@@ -85,8 +85,9 @@ class RoomController {
   private readonly rulesDrawer = new RulesDrawer();
   private victory3d: Victory3DController | null = null;
   private clockTickTimer: number | null = null;
-  private settlementDismissedSeq = -1;
+  private settlementDismissedKey = '';
   private lastSettlementOutcomeKey = '';
+  private victoryMountToken = 0;
   private currentViewMode: 'loading' | 'waiting' | 'table' = 'loading';
 
   constructor(roomId: string, spectateMode: boolean) {
@@ -244,6 +245,11 @@ class RoomController {
       }
     });
 
+    document.getElementById('btn-back-lobby')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.handleLeaveClick();
+    });
+
     document.getElementById('btn-leave')?.addEventListener('click', () => {
       this.handleLeaveClick();
     });
@@ -255,8 +261,8 @@ class RoomController {
     });
 
     document.getElementById('btn-inspect-board')?.addEventListener('click', () => {
-      if (this.snapshot) {
-        this.settlementDismissedSeq = this.snapshot.seq;
+      if (this.snapshot?.outcome) {
+        this.settlementDismissedKey = this.buildOutcomeKey(this.snapshot, this.snapshot.outcome);
       }
       this.closeSettlement();
     });
@@ -269,11 +275,15 @@ class RoomController {
     });
 
     document.getElementById('btn-settlement-lobby')?.addEventListener('click', () => {
-      window.location.href = '/';
+      this.executeLeave();
     });
 
     document.getElementById('btn-rematch')?.addEventListener('click', () => {
-      this.socket?.send({ type: 'rematch' });
+      const sent = this.socket?.send({ type: 'rematch' }) ?? false;
+      if (!sent) {
+        showToast('连接尚未就绪，请稍候再试', 'info', 2000);
+        return;
+      }
       this.closeSettlement();
     });
 
@@ -504,11 +514,6 @@ class RoomController {
               </h2>
               <div class="spectator-chips" id="side-spectators"></div>
             </div>
-            ${
-              snap.status === 'finished'
-                ? `<button type="button" class="btn btn--primary" id="btn-reopen-settlement">查看结算</button>`
-                : ''
-            }
           </aside>
         </div>
       `;
@@ -529,8 +534,12 @@ class RoomController {
     this.rendererType = gameType;
 
     const ctx = {
-      sendAction: (action: unknown) => {
-        this.socket?.sendAction(action);
+      sendAction: (action: unknown): boolean => {
+        const ok = this.socket?.sendAction(action) ?? false;
+        if (!ok) {
+          showToast('连接尚未就绪，请稍候再试', 'info', 2000);
+        }
+        return ok;
       },
       getSeatName: (seat: Seat) => this.getSeatName(seat),
     };
@@ -618,7 +627,7 @@ class RoomController {
         btn.className = 'btn btn--primary';
         btn.textContent = '查看结算';
         btn.addEventListener('click', () => {
-          this.settlementDismissedSeq = -1;
+          this.settlementDismissedKey = '';
           if (this.snapshot) this.syncSettlement(this.snapshot, true);
         });
         sidebar.appendChild(btn);
@@ -706,14 +715,21 @@ class RoomController {
     }
   }
 
+  private buildOutcomeKey(snap: RoomSnapshot, outcome: GameOutcome): string {
+    return `${snap.last_match_id ?? ''}:${outcome.reason}:${outcome.is_draw}:${outcome.voided}:${outcome.winners.join(',')}`;
+  }
+
   private syncSettlement(snap: RoomSnapshot, forceOpen = false): void {
     const outcome = snap.outcome;
     if (snap.status !== 'finished' || !outcome) {
+      this.settlementDismissedKey = '';
+      this.lastSettlementOutcomeKey = '';
       this.closeSettlement();
       return;
     }
 
-    if (!forceOpen && this.settlementDismissedSeq === snap.seq) {
+    const outcomeKey = this.buildOutcomeKey(snap, outcome);
+    if (!forceOpen && this.settlementDismissedKey === outcomeKey) {
       return;
     }
 
@@ -763,7 +779,8 @@ class RoomController {
     }
 
     if (rematchBtn) {
-      rematchBtn.hidden = mySeat === null;
+      const isHost = mySeat !== null && snap.host_user_id === this.user?.id;
+      rematchBtn.hidden = !isHost;
     }
 
     const replayBtn = document.getElementById('btn-open-replay') as HTMLButtonElement | null;
@@ -771,7 +788,6 @@ class RoomController {
       replayBtn.hidden = !snap.last_match_id;
     }
 
-    const outcomeKey = `${snap.seq}:${outcome.reason}:${outcome.winners.join(',')}`;
     const isNewlyShown = backdrop.hidden || outcomeKey !== this.lastSettlementOutcomeKey;
     this.lastSettlementOutcomeKey = outcomeKey;
 
@@ -796,17 +812,26 @@ class RoomController {
     if (prefersReducedMotion()) return;
     const root = document.getElementById('victory-3d-root');
     if (!root) return;
-    this.disposeVictory3D();
+    const token = ++this.victoryMountToken;
+    this.disposeVictory3D(false);
 
     try {
       const mod = await import('./lobby3d/index');
-      this.victory3d = await mod.mountVictoryScroll(root, { title, isWin });
+      const ctrl = await mod.mountVictoryScroll(root, { title, isWin });
+      if (token !== this.victoryMountToken) {
+        ctrl.dispose();
+        return;
+      }
+      this.victory3d = ctrl;
     } catch {
       // Optional 3D victory scroll fallback
     }
   }
 
-  private disposeVictory3D(): void {
+  private disposeVictory3D(invalidateToken = true): void {
+    if (invalidateToken) {
+      this.victoryMountToken += 1;
+    }
     this.victory3d?.dispose();
     this.victory3d = null;
   }
@@ -843,7 +868,14 @@ class RoomController {
 
   private executeLeave(): void {
     this.closeLeaveModal();
-    this.socket?.send({ type: 'leave' });
+    const sent = this.socket?.send({ type: 'leave' }) ?? false;
+    if (sent) {
+      window.setTimeout(() => {
+        this.dispose();
+        window.location.href = '/';
+      }, 40);
+      return;
+    }
     this.dispose();
     window.location.href = '/';
   }

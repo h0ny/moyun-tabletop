@@ -56,11 +56,27 @@ export class ChessRenderer implements GameRenderer {
     if (!isMyTurn) {
       this.selected = null;
       this.pendingPromo = null;
-    } else if (this.selected) {
-      const [sr, sc] = this.selected;
-      const stillLegal = view.legal_moves.some((m) => m.from[0] === sr && m.from[1] === sc);
-      if (!stillLegal) {
-        this.selected = null;
+    } else {
+      if (this.selected) {
+        const [sr, sc] = this.selected;
+        const stillLegal = view.legal_moves.some((m) => m.from[0] === sr && m.from[1] === sc);
+        if (!stillLegal) {
+          this.selected = null;
+        }
+      }
+      if (this.pendingPromo) {
+        const p = this.pendingPromo;
+        const stillValidPromo = view.legal_moves.some(
+          (m) =>
+            m.needs_promotion &&
+            m.from[0] === p.from[0] &&
+            m.from[1] === p.from[1] &&
+            m.to[0] === p.to[0] &&
+            m.to[1] === p.to[1]
+        );
+        if (!stillValidPromo) {
+          this.pendingPromo = null;
+        }
       }
     }
 
@@ -194,7 +210,7 @@ export class ChessRenderer implements GameRenderer {
     const promoSide = mySeat === 1 ? 'black' : 'white';
     const promoOverlay = this.pendingPromo
       ? `
-        <div class="chess-promo-bar" role="dialog" aria-label="选择兵升变棋子">
+        <div class="chess-promo-bar" role="group" aria-label="选择兵升变棋子">
           <span class="seat-row__tag">兵升变</span>
           ${PROMO_CHOICES.map(
             (p) => `
@@ -287,9 +303,10 @@ export class ChessRenderer implements GameRenderer {
         if (this.lastSnapshot) this.update(this.lastSnapshot);
         return;
       }
-      this.selected = null;
-      this.pendingPromo = null;
-      this.ctx.sendAction({ action: 'move', from, to: [toRow, toCol] });
+      if (this.ctx.sendAction({ action: 'move', from, to: [toRow, toCol] })) {
+        this.selected = null;
+        this.pendingPromo = null;
+      }
     };
 
     this.root.querySelectorAll<SVGGElement>('.chess-piece-group').forEach((g) => {
@@ -340,14 +357,17 @@ export class ChessRenderer implements GameRenderer {
           return;
         }
         const { from, to } = this.pendingPromo;
-        this.selected = null;
-        this.pendingPromo = null;
-        this.ctx.sendAction({
-          action: 'move',
-          from,
-          to,
-          promotion: val as ChessPieceKind,
-        });
+        if (
+          this.ctx.sendAction({
+            action: 'move',
+            from,
+            to,
+            promotion: val as ChessPieceKind,
+          })
+        ) {
+          this.selected = null;
+          this.pendingPromo = null;
+        }
       });
     });
 

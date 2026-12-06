@@ -35,7 +35,7 @@ MODELS_DIR = ROOT_DIR / "web" / "public" / "models"
 DEFAULT_PREVIEW_PATH = Path(
     os.environ.get(
         "BLENDER_PREVIEW_OUT",
-        "/Users/admin/.gemini/antigravity/brain/2a963fef-cb40-443e-9dec-d913b5b756b4/blender_hero_preview.png",
+        str(ROOT_DIR / "blender" / "renders" / "blender_hero_preview.png"),
     )
 )
 
@@ -530,17 +530,11 @@ def _create_lathe_object(
     """Create a clean, manifold lathed mesh from (radius, height) pairs."""
     bm = bmesh.new()
     rings: list[list[bmesh.types.BMVert]] = []
-    pole_bottom = None
-    pole_top = None
 
-    for idx, (r, h) in enumerate(profile_rz):
+    for _idx, (r, h) in enumerate(profile_rz):
         if r <= 1e-6:
             co = Vector((0.0, 0.0, h)) if axis == "Z" else Vector((h, 0.0, 0.0))
             v = bm.verts.new(co)
-            if idx == 0:
-                pole_bottom = v
-            else:
-                pole_top = v
             rings.append([v])
             continue
 
@@ -641,6 +635,7 @@ def _build_curved_sheet(
     z_offset: float,
     material: bpy.types.Material,
     parent: bpy.types.Object,
+    y_offset: float = 0.0,
 ) -> bpy.types.Object:
     """Build a solid curved parchment/brocade sheet with clean top/bottom/edge geometry and UVs."""
     bm = bmesh.new()
@@ -651,7 +646,7 @@ def _build_curved_sheet(
 
     for j in range(ny + 1):
         v = j / ny
-        y = (v - 0.5) * depth
+        y = (v - 0.5) * depth + y_offset
         row_t = []
         row_b = []
         for i in range(nx + 1):
@@ -680,13 +675,23 @@ def _build_curved_sheet(
             for loop, uv in zip(f_bot.loops, [uvs[0], uvs[3], uvs[2], uvs[1]]):
                 loop[uv_layer].uv = uv
 
-    # Side perimeter walls for watertight thickness
+    # Side perimeter walls with matched boundary UVs
     for i in range(nx):
-        bm.faces.new((bot_grid[0][i], bot_grid[0][i + 1], top_grid[0][i + 1], top_grid[0][i]))
-        bm.faces.new((top_grid[ny][i], top_grid[ny][i + 1], bot_grid[ny][i + 1], bot_grid[ny][i]))
+        u0, u1 = i / nx, (i + 1) / nx
+        f_front = bm.faces.new((bot_grid[0][i], bot_grid[0][i + 1], top_grid[0][i + 1], top_grid[0][i]))
+        for loop, uv in zip(f_front.loops, [(u0, 0.0), (u1, 0.0), (u1, 0.0), (u0, 0.0)]):
+            loop[uv_layer].uv = uv
+        f_back = bm.faces.new((top_grid[ny][i], top_grid[ny][i + 1], bot_grid[ny][i + 1], bot_grid[ny][i]))
+        for loop, uv in zip(f_back.loops, [(u0, 1.0), (u1, 1.0), (u1, 1.0), (u0, 1.0)]):
+            loop[uv_layer].uv = uv
     for j in range(ny):
-        bm.faces.new((top_grid[j][0], top_grid[j + 1][0], bot_grid[j + 1][0], bot_grid[j][0]))
-        bm.faces.new((bot_grid[j][nx], bot_grid[j + 1][nx], top_grid[j + 1][nx], top_grid[j][nx]))
+        v0, v1 = j / ny, (j + 1) / ny
+        f_left = bm.faces.new((top_grid[j][0], top_grid[j + 1][0], bot_grid[j + 1][0], bot_grid[j][0]))
+        for loop, uv in zip(f_left.loops, [(0.0, v0), (0.0, v1), (0.0, v1), (0.0, v0)]):
+            loop[uv_layer].uv = uv
+        f_right = bm.faces.new((bot_grid[j][nx], bot_grid[j + 1][nx], top_grid[j + 1][nx], top_grid[j][nx]))
+        for loop, uv in zip(f_right.loops, [(1.0, v0), (1.0, v1), (1.0, v1), (1.0, v0)]):
+            loop[uv_layer].uv = uv
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name)
@@ -909,7 +914,8 @@ def build_ink_scroll_board(mats: dict[str, bpy.types.Material]) -> bpy.types.Obj
             z_offset=0.004,
             material=mats["ebony"],
             parent=root,
-        ).location.y = y_sign * 1.072
+            y_offset=y_sign * 1.072,
+        )
 
     # 4. Left & right rosewood rollers with brushed brass endcaps
     _build_scroll_roller(-1.0, mats["rosewood"], mats["brass"], mats["brocade"], mats["celadon_jade"], root)

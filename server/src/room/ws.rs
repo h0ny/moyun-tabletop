@@ -14,6 +14,36 @@ use super::RoomHandle;
 const OUTBOUND_QUEUE_CAP: usize = 256;
 const WS_MSG_LIMIT_PER_SEC: usize = 40;
 const WS_RATE_WINDOW: Duration = Duration::from_secs(1);
+const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
+const WS_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+
+struct ConnectionDropGuard {
+    state: Option<(RoomHandle, u64, tokio::task::AbortHandle)>,
+}
+
+impl ConnectionDropGuard {
+    fn new(room: RoomHandle, conn_id: u64, abort_handle: tokio::task::AbortHandle) -> Self {
+        Self {
+            state: Some((room, conn_id, abort_handle)),
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.state = None;
+    }
+}
+
+impl Drop for ConnectionDropGuard {
+    fn drop(&mut self) {
+        if let Some((room, conn_id, abort_handle)) = self.state.take() {
+            abort_handle.abort();
+            tokio::spawn(async move {
+                let mut guard = room.lock().await;
+                guard.unregister_connection(conn_id);
+            });
+        }
+    }
+}
 
 pub async fn handle_socket(
     socket: WebSocket,
@@ -50,18 +80,42 @@ pub async fn handle_socket(
     let (mut ws_sink, mut ws_stream) = socket.split();
 
     let mut send_task = tokio::spawn(async move {
-        while let Some(msg) = rx.recv().await {
-            let Ok(text) = serde_json::to_string(&msg) else {
-                continue;
-            };
-            if ws_sink.send(Message::Text(text.into())).await.is_err() {
-                break;
+        let mut ping_interval = tokio::time::interval(WS_PING_INTERVAL);
+        ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // Consume the immediate first tick so ping fires after one full interval.
+        ping_interval.tick().await;
+        loop {
+            tokio::select! {
+                maybe_msg = rx.recv() => {
+                    let Some(msg) = maybe_msg else {
+                        break;
+                    };
+                    let Ok(text) = serde_json::to_string(&msg) else {
+                        continue;
+                    };
+                    if ws_sink.send(Message::Text(text.into())).await.is_err() {
+                        break;
+                    }
+                }
+                _ = ping_interval.tick() => {
+                    if ws_sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                        break;
+                    }
+                }
             }
         }
         let _ = ws_sink.send(Message::Close(None)).await;
     });
 
+    let mut drop_guard = ConnectionDropGuard::new(
+        RoomHandle::clone(&room),
+        conn_id,
+        send_task.abort_handle(),
+    );
     let mut msg_timestamps: VecDeque<Instant> = VecDeque::with_capacity(WS_MSG_LIMIT_PER_SEC);
+    let mut idle_interval = tokio::time::interval(Duration::from_secs(15));
+    idle_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut last_rx = Instant::now();
 
     loop {
         let frame_opt = tokio::select! {
@@ -74,12 +128,20 @@ pub async fn handle_socket(
                 }
             }
             _ = &mut send_task => break,
+            _ = idle_interval.tick() => {
+                if last_rx.elapsed() >= WS_IDLE_TIMEOUT {
+                    tracing::info!(conn_id, user_id = %user.id, "closing idle websocket connection");
+                    break;
+                }
+                continue;
+            }
             frame = ws_stream.next() => frame,
         };
 
         let Some(Ok(frame)) = frame_opt else {
             break;
         };
+        last_rx = Instant::now();
 
         match frame {
             Message::Text(text) => {
@@ -163,11 +225,16 @@ pub async fn handle_socket(
         }
     }
 
+    drop_guard.disarm();
+    drop(tx);
     {
         let mut guard = room.lock().await;
         guard.unregister_connection(conn_id);
     }
 
+    if !send_task.is_finished() {
+        let _ = tokio::time::timeout(Duration::from_millis(50), &mut send_task).await;
+    }
     send_task.abort();
 }
 

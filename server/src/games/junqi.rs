@@ -750,7 +750,9 @@ impl JunqiGame {
                 "reason": reason,
             }),
         });
-        self.check_team_victory(events);
+        if !self.check_team_victory(events) {
+            self.check_draw_unanimity(events);
+        }
     }
 
     fn check_team_victory(&mut self, events: &mut Vec<GameEvent>) -> bool {
@@ -2117,6 +2119,19 @@ mod tests {
         dgame.apply(3, JunqiAction::RespondDraw { accept: true }).unwrap();
         assert_eq!(dgame.phase(), Phase::Finished);
         assert!(dgame.outcome().unwrap().is_draw);
+
+        // 3) If all surviving players had already accepted a draw offer and the lone holdout
+        // is eliminated (e.g. via timeout limit), draw unanimity resolves immediately.
+        let mut egame = empty_playing_game(0);
+        place_life_support(&mut egame, &[0, 1, 2, 3]);
+        egame.apply(0, JunqiAction::OfferDraw).unwrap();
+        egame.apply(1, JunqiAction::RespondDraw { accept: true }).unwrap();
+        egame.apply(2, JunqiAction::RespondDraw { accept: true }).unwrap();
+        let mut ev = Vec::new();
+        egame.eliminate_seat(3, "timeout_limit", &mut ev);
+        assert_eq!(egame.phase(), Phase::Finished);
+        assert!(egame.outcome().unwrap().is_draw);
+        assert_eq!(egame.outcome().unwrap().reason, "draw_agreed");
     }
 
     #[test]

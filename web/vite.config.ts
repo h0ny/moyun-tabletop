@@ -1,6 +1,9 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
+const backendHttp = process.env.VITE_BACKEND_URL || 'http://127.0.0.1:3000';
+const backendWs = backendHttp.replace(/^http(s?):/, 'ws$1:');
+
 export default defineConfig({
   base: '/',
   build: {
@@ -27,12 +30,12 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://127.0.0.1:3000',
+      '/api': backendHttp,
       '/ws': {
-        target: 'ws://127.0.0.1:3000',
+        target: backendWs,
         ws: true,
       },
-      '/healthz': 'http://127.0.0.1:3000',
+      '/healthz': backendHttp,
     },
   },
 });

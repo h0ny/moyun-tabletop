@@ -22,6 +22,7 @@
 
 /* === Room Header Bar === */
 .room-header {
+  min-height: var(--room-header-h);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -224,7 +225,7 @@
   flex-direction: column;
   gap: var(--space-3);
   position: sticky;
-  top: 72px;
+  top: calc(var(--room-header-h) + var(--space-4));
 }
 
 .side-panel {
@@ -344,11 +345,11 @@
 /* === Pause Overlay ("等待重连 · xx 秒") === */
 .pause-overlay {
   position: fixed;
-  top: 60px;
+  top: var(--room-header-h);
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: var(--z-overlay);
+  z-index: var(--z-pause);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -515,8 +516,10 @@
   transition: opacity var(--dur-fast) var(--ease-ink);
 }
 
-.gomoku-hit:hover .gomoku-ghost {
-  opacity: 0.42;
+@media (hover: hover) {
+  .gomoku-hit:hover .gomoku-ghost {
+    opacity: 0.42;
+  }
 }
 
 /* === Xiangqi === */
@@ -563,7 +566,7 @@
 
 .junqi-tag-popover {
   position: fixed;
-  z-index: 600;
+  z-index: var(--z-pause);
   width: 248px;
   padding: 10px;
   background: var(--paper-elevated);
@@ -778,8 +781,9 @@
   transform: translateY(-8px);
 }
 
-.ddz-card--selected {
-  transform: translateY(-22px) !important;
+.ddz-hand-fan .ddz-card--selected,
+.ddz-hand-fan .ddz-card--selected:hover {
+  transform: translateY(-22px);
   border-color: var(--seal-red);
   box-shadow: 0 14px 22px rgba(181, 52, 42, 0.24), 0 0 0 2px var(--seal-red-soft);
 }
@@ -908,6 +912,48 @@
     height: 80px;
     margin-left: -22px;
   }
+}
+
+@media (max-width: 600px) {
+  .room-header {
+    flex-wrap: wrap;
+    padding: var(--space-2) var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .room-header__right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-height: 720px) {
+  .ddz-table {
+    min-height: 430px;
+    padding: var(--space-3);
+    gap: var(--space-3);
+  }
+}
+
+.replay-board-stage {
+  gap: var(--space-4);
+}
+
+.replay-stage-root {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.replay-player-tag {
+  font-size: var(--text-xs);
+}
+
+.replay-empty-msg {
+  margin: 0;
+  color: var(--ink-600);
+  font-size: var(--text-sm);
 }
 
 /* === Replay Controls & Timeline === */

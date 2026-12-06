@@ -147,6 +147,8 @@ export class DoudizhuRenderer implements GameRenderer {
       this.dragTouched.clear();
     };
     document.addEventListener('pointerup', this.onDocPointerUp);
+    document.addEventListener('pointercancel', this.onDocPointerUp);
+    window.addEventListener('blur', this.onDocPointerUp);
   }
 
   update(snapshot: RoomSnapshot, _events?: GameEvent[]): void {
@@ -160,14 +162,14 @@ export class DoudizhuRenderer implements GameRenderer {
     const isMyTurn = isActive && mySeat !== null && view.current_turn === mySeat;
     const myHand = view.my_hand ? sortCardsDesc(view.my_hand) : null;
 
-    // Prune selected IDs that are no longer in hand
-    if (myHand) {
+    // Prune selected IDs that are no longer in hand or when match is inactive/bidding
+    if (!isActive || view.stage === 'bidding' || !myHand) {
+      this.selectedIds.clear();
+    } else {
       const validIds = new Set(myHand.map((c) => c.id));
       for (const id of [...this.selectedIds]) {
         if (!validIds.has(id)) this.selectedIds.delete(id);
       }
-    } else {
-      this.selectedIds.clear();
     }
 
     // Order seats for display around table:
@@ -217,12 +219,6 @@ export class DoudizhuRenderer implements GameRenderer {
           view.stage,
           view.doubled?.[seat]
         );
-        const revealedHand =
-          mySeat === null && view.revealed_hands?.[seat]
-            ? `<div style="display:flex;flex-wrap:wrap;gap:2px;margin-top:6px;">${sortCardsDesc(view.revealed_hands[seat])
-                .map((c) => renderCardMarkup(c, { mini: true }))
-                .join('')}</div>`
-            : '';
         return `
           <div class="ddz-seat-box ${isTurn ? 'ddz-seat-box--active' : ''}">
             <div class="ddz-seat-box__head">
@@ -233,7 +229,6 @@ export class DoudizhuRenderer implements GameRenderer {
               <span class="badge badge--neutral">余 ${count} 张</span>
             </div>
             <div class="ddz-seat-box__play">${playHtml}</div>
-            ${revealedHand}
           </div>
         `;
       })
@@ -454,8 +449,9 @@ export class DoudizhuRenderer implements GameRenderer {
     });
 
     this.root.querySelector('[data-act="pass"]')?.addEventListener('click', () => {
-      this.selectedIds.clear();
-      this.ctx.sendAction({ action: 'pass' });
+      if (this.ctx.sendAction({ action: 'pass' })) {
+        this.selectedIds.clear();
+      }
     });
 
     this.root.querySelector('[data-act="clear"]')?.addEventListener('click', () => {
@@ -486,6 +482,8 @@ export class DoudizhuRenderer implements GameRenderer {
 
   destroy(): void {
     document.removeEventListener('pointerup', this.onDocPointerUp);
+    document.removeEventListener('pointercancel', this.onDocPointerUp);
+    window.removeEventListener('blur', this.onDocPointerUp);
     this.root.innerHTML = '';
   }
 }

@@ -28,6 +28,42 @@ export function animateScrollUnfurl(panelEl: HTMLElement): void {
   );
 }
 
+function emitSvgRipple(
+  layer: SVGElement,
+  opts: {
+    cx: number;
+    cy: number;
+    startR: number;
+    endR: number;
+    duration: number;
+    fill: string;
+    fillOpacity?: string;
+    stroke: string;
+    strokeWidth: string;
+  }
+): void {
+  const ns = 'http://www.w3.org/2000/svg';
+  const ring = document.createElementNS(ns, 'circle');
+  ring.setAttribute('cx', String(opts.cx));
+  ring.setAttribute('cy', String(opts.cy));
+  ring.setAttribute('r', String(opts.startR));
+  ring.setAttribute('fill', opts.fill);
+  if (opts.fillOpacity) {
+    ring.setAttribute('fill-opacity', opts.fillOpacity);
+  }
+  ring.setAttribute('stroke', opts.stroke);
+  ring.setAttribute('stroke-width', opts.strokeWidth);
+  layer.appendChild(ring);
+
+  gsap.to(ring, {
+    attr: { r: opts.endR },
+    opacity: 0,
+    duration: opts.duration,
+    ease: 'power2.out',
+    onComplete: () => ring.remove(),
+  });
+}
+
 export function animateStoneDrop(
   stoneEl: Element,
   rippleLayer: SVGElement | null,
@@ -38,37 +74,21 @@ export function animateStoneDrop(
 
   gsap.fromTo(
     stoneEl,
-    { opacity: 0.4, scale: 1.28, transformOrigin: `${cx}px ${cy}px` },
+    { opacity: 0.4, scale: 1.28, svgOrigin: `${cx} ${cy}` },
     { opacity: 1, scale: 1, duration: 0.22, ease: 'back.out(1.6)' }
   );
 
   if (!rippleLayer) return;
-  const ns = 'http://www.w3.org/2000/svg';
-  const ring = document.createElementNS(ns, 'circle');
-  ring.setAttribute('cx', String(cx));
-  ring.setAttribute('cy', String(cy));
-  ring.setAttribute('r', '8');
-  ring.setAttribute('fill', 'none');
-  ring.setAttribute('stroke', 'rgba(27, 25, 23, 0.42)');
-  ring.setAttribute('stroke-width', '2.2');
-  rippleLayer.appendChild(ring);
-
-  gsap.to(ring, {
-    attr: { r: 28 },
-    opacity: 0,
+  emitSvgRipple(rippleLayer, {
+    cx,
+    cy,
+    startR: 8,
+    endR: 28,
     duration: 0.48,
-    ease: 'power2.out',
-    onComplete: () => ring.remove(),
+    fill: 'none',
+    stroke: 'rgba(27, 25, 23, 0.42)',
+    strokeWidth: '2.2',
   });
-}
-
-export function animateCaptureFade(el: Element): void {
-  if (prefersReducedMotion()) return;
-  gsap.fromTo(
-    el,
-    { opacity: 0.85, scale: 1 },
-    { opacity: 0, scale: 1.24, duration: 0.32, ease: 'power2.out' }
-  );
 }
 
 export function animateCardFanDeal(cards: NodeListOf<Element> | Element[]): void {
@@ -103,23 +123,16 @@ export function animateBattleFlash(
   color = '#b5342a'
 ): void {
   if (prefersReducedMotion()) return;
-  const ns = 'http://www.w3.org/2000/svg';
-  const ring = document.createElementNS(ns, 'circle');
-  ring.setAttribute('cx', String(cx));
-  ring.setAttribute('cy', String(cy));
-  ring.setAttribute('r', '10');
-  ring.setAttribute('fill', color);
-  ring.setAttribute('fill-opacity', '0.26');
-  ring.setAttribute('stroke', color);
-  ring.setAttribute('stroke-width', '2.5');
-  layer.appendChild(ring);
-
-  gsap.to(ring, {
-    attr: { r: 34 },
-    opacity: 0,
+  emitSvgRipple(layer, {
+    cx,
+    cy,
+    startR: 10,
+    endR: 34,
     duration: 0.56,
-    ease: 'power2.out',
-    onComplete: () => ring.remove(),
+    fill: color,
+    fillOpacity: '0.26',
+    stroke: color,
+    strokeWidth: '2.5',
   });
 }
 

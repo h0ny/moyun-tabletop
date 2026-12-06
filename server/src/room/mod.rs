@@ -47,6 +47,8 @@ const TICK_INTERVAL: Duration = Duration::from_millis(500);
 #[derive(Clone)]
 pub struct RoomManager {
     rooms: Arc<DashMap<String, RoomHandle>>,
+    rooms_by_code: Arc<DashMap<String, RoomHandle>>,
+    create_lock: Arc<Mutex<()>>,
     db: Database,
     pause_grace: Duration,
     empty_ttl: Duration,
@@ -60,6 +62,8 @@ impl RoomManager {
     pub fn with_timeouts(db: Database, pause_grace: Duration, empty_ttl: Duration) -> Self {
         Self {
             rooms: Arc::new(DashMap::new()),
+            rooms_by_code: Arc::new(DashMap::new()),
+            create_lock: Arc::new(Mutex::new(())),
             db,
             pause_grace,
             empty_ttl,
@@ -87,6 +91,8 @@ impl RoomManager {
         host: UserPublic,
         req: CreateRoomRequest,
     ) -> Result<RoomSummary, (&'static str, &'static str)> {
+        let _create_guard = self.create_lock.lock().await;
+
         if self.rooms.len() >= MAX_ACTIVE_ROOMS {
             return Err(("too_many_rooms", "当前服务器房间数已达上限，请稍后再试"));
         }
@@ -104,7 +110,7 @@ impl RoomManager {
         }
 
         let id = Uuid::new_v4().to_string();
-        let code = self.generate_unique_code().await;
+        let code = self.generate_unique_code();
         let sanitized_name: String = req
             .name
             .as_deref()
@@ -127,7 +133,7 @@ impl RoomManager {
         let room = Room::new(
             RoomConfig {
                 id: id.clone(),
-                code,
+                code: code.clone(),
                 name,
                 game_type: req.game_type,
                 timer,
@@ -141,39 +147,42 @@ impl RoomManager {
         let handle = Arc::new(Mutex::new(room));
 
         self.rooms.insert(id.clone(), Arc::clone(&handle));
-        self.spawn_ticker(id, handle);
+        self.rooms_by_code.insert(code.clone(), Arc::clone(&handle));
+        self.spawn_ticker(id, code, handle);
 
         Ok(summary)
     }
 
     pub async fn find_room(&self, id_or_code: &str) -> Option<RoomHandle> {
-        if let Some(entry) = self.rooms.get(id_or_code) {
+        let trimmed = id_or_code.trim();
+        if let Some(entry) = self.rooms.get(trimmed) {
             return Some(Arc::clone(entry.value()));
         }
 
-        let needle = id_or_code.trim().to_uppercase();
-        let handles: Vec<RoomHandle> = self.rooms.iter().map(|e| Arc::clone(e.value())).collect();
-        for handle in handles {
-            let guard = handle.lock().await;
-            if guard.code == needle {
-                return Some(Arc::clone(&handle));
-            }
-        }
-        None
+        let needle = trimmed.to_uppercase();
+        self.rooms_by_code
+            .get(&needle)
+            .map(|entry| Arc::clone(entry.value()))
     }
 
-    async fn generate_unique_code(&self) -> String {
+    fn generate_unique_code(&self) -> String {
         for _ in 0..32 {
             let code = random_room_code(4);
-            if self.find_room(&code).await.is_none() {
+            if !self.rooms_by_code.contains_key(&code) {
                 return code;
             }
         }
-        random_room_code(6)
+        loop {
+            let code = random_room_code(6);
+            if !self.rooms_by_code.contains_key(&code) {
+                return code;
+            }
+        }
     }
 
-    fn spawn_ticker(&self, room_id: String, handle: RoomHandle) {
+    fn spawn_ticker(&self, room_id: String, room_code: String, handle: RoomHandle) {
         let rooms = Arc::clone(&self.rooms);
+        let rooms_by_code = Arc::clone(&self.rooms_by_code);
         let db = self.db.clone();
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(TICK_INTERVAL);
@@ -195,7 +204,8 @@ impl RoomManager {
 
                 if destroy {
                     rooms.remove(&room_id);
-                    tracing::info!(room_id = %room_id, "auto-destroyed empty room");
+                    rooms_by_code.remove(&room_code);
+                    tracing::info!(room_id = %room_id, room_code = %room_code, "auto-destroyed empty room");
                     break;
                 }
             }

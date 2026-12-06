@@ -1168,7 +1168,8 @@ fn has_mate_in_one(board: &Board, attacker: Side) -> bool {
                 if is_in_check(&next, attacker) {
                     continue;
                 }
-                if is_in_check(&next, defender) && !has_any_legal_move(&next, defender) {
+                // In Xiangqi, delivering either checkmate or stalemate (困毙) is an immediate win.
+                if !has_any_legal_move(&next, defender) {
                     return true;
                 }
             }
@@ -2225,5 +2226,16 @@ mod tests {
         g4.on_disconnect_timeout(0).unwrap();
         assert_eq!(g4.outcome().unwrap().winners, vec![1]);
         assert_eq!(g4.outcome().unwrap().reason, "disconnect_timeout");
+    }
+
+    #[test]
+    fn has_mate_in_one_recognizes_stalemate_win() {
+        let mut b = empty_board();
+        put(&mut b, 0, 3, Side::Black, PieceKind::General);
+        put(&mut b, 9, 4, Side::Red, PieceKind::General);
+        // Red Chariot slides (3,4) -> (1,4): not check, yet leaves Black General at (0,3)
+        // with zero legal moves (困毙 stalemate-in-one).
+        put(&mut b, 3, 4, Side::Red, PieceKind::Chariot);
+        assert!(has_mate_in_one(&b, Side::Red));
     }
 }

@@ -25,6 +25,7 @@ export class RoomSocket {
   private reconnectTimer: number | null = null;
   private heartbeatTimer: number | null = null;
   private lastSeq = 0;
+  private lastActivityAt = Date.now();
 
   constructor(opts: RoomSocketOptions) {
     this.opts = opts;
@@ -33,6 +34,16 @@ export class RoomSocket {
   connect(): void {
     if (this.disposed) return;
     this.clearTimers();
+
+    const prev = this.ws;
+    this.ws = null;
+    if (prev) {
+      try {
+        prev.close(1000, 'client_reconnect');
+      } catch {
+        // ignore
+      }
+    }
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const qs = this.opts.spectate ? '?mode=spectate' : '';
@@ -46,24 +57,28 @@ export class RoomSocket {
     ws.addEventListener('open', () => {
       if (this.disposed || this.ws !== ws) return;
       this.reconnectAttempt = 0;
+      this.lastSeq = 0;
+      this.lastActivityAt = Date.now();
       this.opts.onStatusChange?.('open');
       this.startHeartbeat();
     });
 
     ws.addEventListener('message', (ev) => {
       if (this.disposed || this.ws !== ws) return;
+      this.lastActivityAt = Date.now();
+      let msg: ServerMessage;
       try {
-        const msg = JSON.parse(String(ev.data)) as ServerMessage;
-        this.handleMessage(msg);
+        msg = JSON.parse(String(ev.data)) as ServerMessage;
       } catch {
         // Ignore malformed frame
+        return;
       }
+      this.handleMessage(msg);
     });
 
     ws.addEventListener('close', () => {
-      if (this.ws === ws) {
-        this.ws = null;
-      }
+      if (this.ws !== ws) return;
+      this.ws = null;
       this.stopHeartbeat();
       if (this.disposed) {
         this.opts.onStatusChange?.('closed');
@@ -90,15 +105,17 @@ export class RoomSocket {
   }
 
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     this.clearTimers();
-    if (this.ws) {
+    const prev = this.ws;
+    this.ws = null;
+    if (prev) {
       try {
-        this.ws.close(1000, 'client_dispose');
+        prev.close(1000, 'client_dispose');
       } catch {
         // ignore
       }
-      this.ws = null;
     }
     this.opts.onStatusChange?.('closed');
   }
@@ -106,7 +123,7 @@ export class RoomSocket {
   private handleMessage(msg: ServerMessage): void {
     switch (msg.type) {
       case 'snapshot': {
-        this.lastSeq = Math.max(this.lastSeq, msg.seq);
+        this.lastSeq = msg.seq;
         this.opts.onSnapshot(msg.payload);
         break;
       }
@@ -130,6 +147,10 @@ export class RoomSocket {
   private startHeartbeat(): void {
     this.stopHeartbeat();
     this.heartbeatTimer = window.setInterval(() => {
+      if (Date.now() - this.lastActivityAt > 55_000) {
+        this.ws?.close(4000, 'heartbeat_timeout');
+        return;
+      }
       this.send({ type: 'ping' });
     }, 20000);
   }

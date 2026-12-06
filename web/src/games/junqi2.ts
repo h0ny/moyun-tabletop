@@ -148,9 +148,20 @@ export class Junqi2Renderer implements GameRenderer {
   update(snapshot: RoomSnapshot, _events?: GameEvent[]): void {
     this.lastSnapshot = snapshot;
     const view = snapshot.game as JunqiView | null;
-    if (!view) return;
+    if (!view) {
+      this.selectedNode = null;
+      this.lastBattlePly = -1;
+      this.tags?.closePopover();
+      this.root.innerHTML = '';
+      return;
+    }
 
     const tags = this.ensureTags(snapshot.id);
+    if (view.stage === 'setup' && view.total_plies === 0 && this.lastBattlePly !== -1) {
+      this.selectedNode = null;
+      this.lastBattlePly = -1;
+      tags.clearAll();
+    }
     tags.syncWithPieces(view.pieces);
 
     const mySeat = view.my_seat;
@@ -230,8 +241,11 @@ export class Junqi2Renderer implements GameRenderer {
         const strokeColor = isSelected || isTarget ? '#b5342a' : userTag ? '#e0b354' : team.color;
         const strokeW = isSelected || isTarget ? 3 : userTag ? 2.2 : 1.8;
 
+        const interactive = isMovable || isSwappable || isTarget || canTag;
         piecesSvg.push(`
-          <g class="junqi-node-hit" data-node-id="${id}" data-piece-id="${piece.id}" data-seat="${piece.seat}" data-can-tag="${canTag}" data-movable="${isMovable}" data-swappable="${isSwappable}" data-target="${isTarget}" role="button" tabindex="0" aria-label="${escapeHtml(team.name)} ${safeTag ? `备注:${safeTag}` : safeLabel}">
+          <g class="junqi-node-hit" data-node-id="${id}" data-piece-id="${piece.id}" data-seat="${piece.seat}" data-can-tag="${canTag}" data-movable="${isMovable}" data-swappable="${isSwappable}" data-target="${isTarget}" ${
+          interactive ? `role="button" tabindex="0"` : ''
+        } aria-label="${escapeHtml(team.name)} ${safeTag ? `备注:${safeTag}` : safeLabel}">
             <rect x="${cx - 22}" y="${cy - 13}" width="44" height="30" rx="5" fill="rgba(27,25,23,0.22)"/>
             <rect x="${cx - 23}" y="${cy - 15}" width="46" height="30" rx="5" fill="${fillBg}" stroke="${strokeColor}" stroke-width="${strokeW}"/>
             ${
@@ -358,17 +372,15 @@ export class Junqi2Renderer implements GameRenderer {
       <div class="game-toolbar">
         <div class="game-toolbar__status">
           <span class="seal-stamp">${isSetup ? '布阵' : isPlaying ? '对弈' : '终局'}</span>
-          ${
+          <span>${
             isSetup
-              ? `<span>点击两子互换</span>`
-              : `<span>${
-                  isMyTurn
-                    ? '轮到你'
-                    : view.current_turn !== null
-                      ? `轮到 ${escapeHtml(this.ctx.getSeatName(view.current_turn))}`
-                      : '已终局'
-                }</span>`
-          }
+              ? '点击两子互换'
+              : isMyTurn
+                ? '轮到你'
+                : view.current_turn !== null
+                  ? `轮到 ${escapeHtml(this.ctx.getSeatName(view.current_turn))}`
+                  : '已终局'
+          }</span>
           ${isPlaying ? `<span class="badge badge--neutral">${view.total_plies} 步 · 无吃子 ${view.no_capture_plies}/70</span>` : ''}
           ${battleBadge}
         </div>
@@ -422,16 +434,18 @@ export class Junqi2Renderer implements GameRenderer {
             if (this.lastSnapshot) this.update(this.lastSnapshot);
           } else {
             const nodeA = this.selectedNode;
-            this.selectedNode = null;
-            this.ctx.sendAction({ action: 'swap_setup', node_a: nodeA, node_b: nodeId });
+            if (this.ctx.sendAction({ action: 'swap_setup', node_a: nodeA, node_b: nodeId })) {
+              this.selectedNode = null;
+            }
           }
           return;
         }
         if (!isMyTurn) return;
         if (g.dataset.target === 'true' && this.selectedNode !== null) {
           const from = this.selectedNode;
-          this.selectedNode = null;
-          this.ctx.sendAction({ action: 'move', from, to: nodeId });
+          if (this.ctx.sendAction({ action: 'move', from, to: nodeId })) {
+            this.selectedNode = null;
+          }
           return;
         }
         if (g.dataset.movable === 'true') {

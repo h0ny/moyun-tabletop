@@ -5,6 +5,7 @@ import './styles/lobby.css';
 import {
   ApiError,
   createRoom,
+  DEFAULT_RECONNECT_GRACE_SECS,
   fetchHealth,
   fetchMe,
   formatTimerBadge,
@@ -118,6 +119,7 @@ const state: {
 };
 
 let refreshTimer: number | null = null;
+let refreshRoomsSeq = 0;
 let hasAnimatedInitialRooms = false;
 let gameDropdown: InkDropdown<GameType> | null = null;
 let timerDropdown: InkDropdown<TimerPreset> | null = null;
@@ -457,7 +459,7 @@ function mountCreateRoomDropdowns(): void {
     id: 'create-grace-dropdown',
     ariaLabel: '选择断线回座时间',
     options: RECONNECT_GRACE_OPTIONS,
-    value: '180',
+    value: String(DEFAULT_RECONNECT_GRACE_SECS) as GracePreset,
     onChange: () => {
       // value read on submit
     },
@@ -565,8 +567,8 @@ function bindEvents(): void {
 
   // Auth modal bindings
   const authBackdrop = document.getElementById('auth-modal-backdrop');
-  document.getElementById('btn-close-auth')?.addEventListener('click', closeAuthModal);
-  document.getElementById('btn-cancel-auth')?.addEventListener('click', closeAuthModal);
+  document.getElementById('btn-close-auth')?.addEventListener('click', () => closeAuthModal());
+  document.getElementById('btn-cancel-auth')?.addEventListener('click', () => closeAuthModal());
   authBackdrop?.addEventListener('click', (e) => {
     if (e.target === authBackdrop) closeAuthModal();
   });
@@ -603,12 +605,12 @@ function bindEvents(): void {
         state.authMode === 'register'
           ? await registerUser(username, password)
           : await loginUser(username, password);
-      closeAuthModal();
+      const next = state.pendingAction;
+      state.pendingAction = null;
+      closeAuthModal(false);
       renderHeaderAuthAndControls();
       void refreshRooms(false);
       showToast(state.authMode === 'register' ? `注册成功，欢迎 ${state.user.username}` : `欢迎回来，${state.user.username}`, 'success');
-      const next = state.pendingAction;
-      state.pendingAction = null;
       if (next) {
         await runPendingAction(next);
       }
@@ -638,6 +640,24 @@ function bindEvents(): void {
     const errEl = document.getElementById('create-error');
     const submitBtn = document.getElementById('btn-submit-create') as HTMLButtonElement | null;
 
+    if (preset === 'custom') {
+      const perMoveRaw = Number((form.elements.namedItem('customPerMove') as HTMLInputElement)?.value || 0);
+      const totalMinRaw = Number((form.elements.namedItem('customTotalMins') as HTMLInputElement)?.value || 0);
+      const incRaw = Number((form.elements.namedItem('customIncrement') as HTMLInputElement)?.value || 0);
+      if ([perMoveRaw, totalMinRaw, incRaw].some((v) => !Number.isFinite(v) || v < 0)) {
+        if (errEl) errEl.textContent = '计时参数不能为负数';
+        return;
+      }
+      if (Math.round(perMoveRaw) <= 0 && Math.round(totalMinRaw) <= 0) {
+        if (errEl) errEl.textContent = '请至少填写每步秒数或包干分钟数';
+        return;
+      }
+      if (Math.round(incRaw) > 0 && Math.round(totalMinRaw) <= 0) {
+        if (errEl) errEl.textContent = '设置每步加秒时请同时填写包干分钟数';
+        return;
+      }
+    }
+
     if (errEl) errEl.textContent = '';
     if (submitBtn) submitBtn.disabled = true;
 
@@ -645,7 +665,9 @@ function bindEvents(): void {
       const timer = buildTimerConfig(preset, gameType, form);
       const allowSpectators =
         (form.elements.namedItem('allowSpectators') as HTMLInputElement | null)?.checked ?? true;
-      const reconnectGraceSecs = Number(graceDropdown?.getValue() ?? '180');
+      const reconnectGraceSecs = Number(
+        graceDropdown?.getValue() ?? String(DEFAULT_RECONNECT_GRACE_SECS)
+      );
       const room = await createRoom({
         game_type: gameType,
         name: roomName || null,
@@ -698,9 +720,16 @@ function openAuthModal(mode: 'login' | 'register'): void {
   (document.getElementById('auth-username') as HTMLInputElement | null)?.focus();
 }
 
-function closeAuthModal(): void {
+function closeAuthModal(clearPending = true): void {
   const backdrop = document.getElementById('auth-modal-backdrop');
   if (backdrop) backdrop.hidden = true;
+  if (clearPending) {
+    state.pendingAction = null;
+  }
+  const passInput = document.getElementById('auth-password') as HTMLInputElement | null;
+  if (passInput) passInput.value = '';
+  const errEl = document.getElementById('auth-error');
+  if (errEl) errEl.textContent = '';
 }
 
 function openCreateModal(presetGame?: GameType): void {
@@ -739,11 +768,15 @@ async function openHistoryModal(): Promise<void> {
     body.innerHTML = `<div class="history-list">${matches
       .map((m) => {
         const names = m.players.map((p) => p.username || `席位${p.seat + 1}`).join(' / ');
-        const winText = m.outcome.is_draw
-          ? '和局'
-          : m.outcome.winners
+        let winText = '和局';
+        if (m.outcome.voided) {
+          winText = '已作废';
+        } else if (!m.outcome.is_draw) {
+          winText =
+            m.outcome.winners
               .map((w) => m.players.find((p) => p.seat === w)?.username || `席位${w + 1}`)
               .join('、') + ' 胜';
+        }
         const timeStr = new Date(m.finished_at).toLocaleString('zh-CN', {
           month: '2-digit',
           day: '2-digit',
@@ -906,6 +939,11 @@ function renderRooms(): void {
     const isHost = state.user?.id === room.host_user_id;
     const canJoin = room.status === 'waiting' && !isFull;
 
+    const primaryActionBtn =
+      canJoin || isHost
+        ? `<button type="button" class="btn btn--primary btn--sm" data-action="join">${isHost ? '进入' : '加入'}</button>`
+        : `<button type="button" class="btn btn--secondary btn--sm" data-action="enter">进入</button>`;
+
     card.innerHTML = `
       <div class="room-card__top">
         <div class="room-card__identity">
@@ -932,13 +970,7 @@ function renderRooms(): void {
         <span class="room-card__host">房主 · ${escapeHtml(room.host_username)}</span>
         <div class="room-card__actions">
           ${room.allow_spectators ? `<button type="button" class="btn btn--ghost btn--sm" data-action="spectate">观战</button>` : ''}
-          ${
-            canJoin || isHost
-              ? `<button type="button" class="btn btn--primary btn--sm" data-action="join">${
-                  isHost ? '进入' : '加入'
-                }</button>`
-              : `<button type="button" class="btn btn--secondary btn--sm" data-action="enter">进入</button>`
-          }
+          ${primaryActionBtn}
         </div>
       </div>
     `;
@@ -992,6 +1024,7 @@ async function runPendingAction(action: PendingAction): Promise<void> {
 }
 
 async function handleJoinByCode(code: string): Promise<void> {
+  if (state.navigating) return;
   try {
     const res = await joinRoom(code);
     await navigateToRoom(res.room.id, false);
@@ -1009,6 +1042,7 @@ async function handleJoinByCode(code: string): Promise<void> {
 }
 
 async function handleJoinRoom(room: RoomSummary): Promise<void> {
+  if (state.navigating) return;
   if (!state.user) {
     state.pendingAction = { kind: 'join', room };
     openAuthModal('register');
@@ -1028,6 +1062,7 @@ async function handleJoinRoom(room: RoomSummary): Promise<void> {
 }
 
 async function handleEnterOrJoinRoom(room: RoomSummary): Promise<void> {
+  if (state.navigating) return;
   if (!state.user) {
     state.pendingAction = { kind: 'join', room };
     openAuthModal('register');
@@ -1037,6 +1072,7 @@ async function handleEnterOrJoinRoom(room: RoomSummary): Promise<void> {
 }
 
 async function handleSpectateRoom(room: RoomSummary): Promise<void> {
+  if (state.navigating) return;
   if (!state.user) {
     state.pendingAction = { kind: 'spectate', room };
     openAuthModal('register');
@@ -1051,6 +1087,7 @@ async function handleSpectateRoom(room: RoomSummary): Promise<void> {
 }
 
 async function refreshRooms(showFeedback = false): Promise<void> {
+  const seq = ++refreshRoomsSeq;
   if (!state.user) {
     state.rooms = [];
     state.loadingRooms = false;
@@ -1061,14 +1098,24 @@ async function refreshRooms(showFeedback = false): Promise<void> {
     return;
   }
   try {
-    state.rooms = await listRooms();
+    const rooms = await listRooms();
+    if (seq !== refreshRoomsSeq || !state.user) return;
+    state.rooms = rooms;
     state.loadingRooms = false;
     renderRooms();
     if (showFeedback) {
       showToast('房间列表已更新', 'info', 1600);
     }
-  } catch {
+  } catch (err) {
+    if (seq !== refreshRoomsSeq) return;
     state.loadingRooms = false;
+    if (err instanceof ApiError && err.status === 401) {
+      state.user = null;
+      state.rooms = [];
+      renderHeaderAuthAndControls();
+    } else if (showFeedback) {
+      showToast(err instanceof ApiError ? err.message : '刷新房间列表失败', 'error');
+    }
     renderRooms();
   }
 }
@@ -1108,6 +1155,13 @@ async function bootstrap(): Promise<void> {
       void refreshRooms(false);
     }
   }, 5000);
+
+  window.addEventListener('pageshow', (ev) => {
+    if (ev.persisted) {
+      state.navigating = false;
+      document.getElementById('app')?.classList.remove('is-transitioning');
+    }
+  });
 
   window.addEventListener('beforeunload', () => {
     if (refreshTimer !== null) window.clearInterval(refreshTimer);

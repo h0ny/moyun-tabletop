@@ -237,42 +237,36 @@ impl GameEngine {
     }
 
     pub fn view_json(&self, viewer: Viewer) -> Value {
-        match self {
-            Self::Gomoku(g) => serde_json::to_value(g.view(viewer)).expect("serialize gomoku view"),
-            Self::Xiangqi(g) => serde_json::to_value(g.view(viewer)).expect("serialize xiangqi view"),
-            Self::Chess(g) => serde_json::to_value(g.view(viewer)).expect("serialize chess view"),
-            Self::Doudizhu3(g) => serde_json::to_value(g.view(viewer)).expect("serialize doudizhu3 view"),
-            Self::Doudizhu4(g) => serde_json::to_value(g.view(viewer)).expect("serialize doudizhu4 view"),
-            Self::Junqi(g) => serde_json::to_value(g.view(viewer)).expect("serialize junqi view"),
-            Self::Junqi2(g) => serde_json::to_value(g.view(viewer)).expect("serialize junqi2 view"),
-        }
+        let res = match self {
+            Self::Gomoku(g) => serde_json::to_value(g.view(viewer)),
+            Self::Xiangqi(g) => serde_json::to_value(g.view(viewer)),
+            Self::Chess(g) => serde_json::to_value(g.view(viewer)),
+            Self::Doudizhu3(g) => serde_json::to_value(g.view(viewer)),
+            Self::Doudizhu4(g) => serde_json::to_value(g.view(viewer)),
+            Self::Junqi(g) => serde_json::to_value(g.view(viewer)),
+            Self::Junqi2(g) => serde_json::to_value(g.view(viewer)),
+        };
+        res.unwrap_or_else(|err| {
+            tracing::error!(error = %err, "failed to serialize game view");
+            Value::Null
+        })
     }
 
     /// Omniscient view used strictly for post-game replay recording (never sent during live play).
     pub fn replay_view_json(&self) -> Value {
-        match self {
-            Self::Gomoku(g) => {
-                serde_json::to_value(g.view(Viewer::Spectator)).expect("serialize gomoku replay")
-            }
-            Self::Xiangqi(g) => {
-                serde_json::to_value(g.view(Viewer::Spectator)).expect("serialize xiangqi replay")
-            }
-            Self::Chess(g) => {
-                serde_json::to_value(g.view(Viewer::Spectator)).expect("serialize chess replay")
-            }
-            Self::Doudizhu3(g) => {
-                serde_json::to_value(g.replay_view()).expect("serialize doudizhu3 replay")
-            }
-            Self::Doudizhu4(g) => {
-                serde_json::to_value(g.replay_view()).expect("serialize doudizhu4 replay")
-            }
-            Self::Junqi(g) => {
-                serde_json::to_value(g.replay_view()).expect("serialize junqi replay")
-            }
-            Self::Junqi2(g) => {
-                serde_json::to_value(g.replay_view()).expect("serialize junqi2 replay")
-            }
-        }
+        let res = match self {
+            Self::Gomoku(g) => serde_json::to_value(g.view(Viewer::Spectator)),
+            Self::Xiangqi(g) => serde_json::to_value(g.view(Viewer::Spectator)),
+            Self::Chess(g) => serde_json::to_value(g.view(Viewer::Spectator)),
+            Self::Doudizhu3(g) => serde_json::to_value(g.replay_view()),
+            Self::Doudizhu4(g) => serde_json::to_value(g.replay_view()),
+            Self::Junqi(g) => serde_json::to_value(g.replay_view()),
+            Self::Junqi2(g) => serde_json::to_value(g.replay_view()),
+        };
+        res.unwrap_or_else(|err| {
+            tracing::error!(error = %err, "failed to serialize replay view");
+            Value::Null
+        })
     }
 
     pub fn phase(&self) -> Phase {

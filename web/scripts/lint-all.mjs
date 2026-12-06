@@ -1,10 +1,24 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { extname, join, relative, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 const WEB_ROOT = resolve(import.meta.dirname, '..');
 const REPO_ROOT = resolve(WEB_ROOT, '..');
 const errors = [];
+
+function toPosixRel(path) {
+  return relative(REPO_ROOT, path).replace(/\\/g, '/');
+}
+
+function hasLightColorSchemeMeta(html) {
+  for (const tag of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const t = tag[0];
+    if (/\bname=["']color-scheme["']/i.test(t) && /\bcontent=["']light["']/i.test(t)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function walk(dir, exts, visitor) {
   for (const entry of readdirSync(dir)) {
@@ -23,17 +37,18 @@ function walk(dir, exts, visitor) {
 for (const target of [join(WEB_ROOT, 'index.html'), join(WEB_ROOT, 'room.html')]) {
   const txt = readFileSync(target, 'utf8');
   if (/<select[\s>]/i.test(txt)) {
-    errors.push(`${target}: bare <select> is forbidden`);
+    errors.push(`${toPosixRel(target)}: bare <select> is forbidden`);
   }
-  if (!/name="color-scheme"\s+content="light"/i.test(txt)) {
-    errors.push(`${target}: missing explicit <meta name="color-scheme" content="light">`);
+  if (!hasLightColorSchemeMeta(txt)) {
+    errors.push(`${toPosixRel(target)}: missing explicit <meta name="color-scheme" content="light">`);
   }
 }
 
 walk(join(WEB_ROOT, 'src'), new Set(['.ts', '.js', '.css']), (file, content) => {
+  const relFile = toPosixRel(file);
   const lines = content.split('\n');
   lines.forEach((line, idx) => {
-    const loc = `${file.replace(REPO_ROOT + '/', '')}:${idx + 1}`;
+    const loc = `${relFile}:${idx + 1}`;
     if (/<select[\s>]/i.test(line)) {
       errors.push(`${loc}: bare <select> is forbidden; use InkDropdown`);
     }
@@ -41,9 +56,9 @@ walk(join(WEB_ROOT, 'src'), new Set(['.ts', '.js', '.css']), (file, content) => 
       errors.push(`${loc}: stray console.log() in production source`);
     }
     if (
-      (file.includes('/src/core/') || file.includes('/src/games/')) &&
+      (relFile.startsWith('web/src/core/') || relFile.startsWith('web/src/games/')) &&
       file.endsWith('.ts') &&
-      /(:\s*any\b|\bas\s+any\b)/.test(line)
+      /(:\s*any\b|\bas\s+any\b|<any>|Array<\s*any\s*>|Record<[^>]*\bany\b|\bany\[\])/.test(line)
     ) {
       errors.push(`${loc}: explicit \`any\` forbidden in core/games`);
     }
@@ -80,7 +95,7 @@ if (totalGlbBytes > 800 * 1024) {
 
 // 4. 3D performance & accessibility safeguards (replaces prose design constraints)
 const lobby3dSrc = readFileSync(join(WEB_ROOT, 'src/lobby3d/index.ts'), 'utf8');
-if (!/devicePixelRatio[\s\S]{0,40}2/.test(lobby3dSrc)) {
+if (!/Math\.min\([^;]*devicePixelRatio[^;]*,\s*2(?:\.0+)?\s*\)/.test(lobby3dSrc)) {
   errors.push('web/src/lobby3d/index.ts: missing DPR <= 2 cap');
 }
 if (!lobby3dSrc.includes('visibilitychange')) {
@@ -101,7 +116,9 @@ if (existsSync(distIndex)) {
   let firstPaintGzipBytes = gzipSync(Buffer.from(html)).length;
   for (const ref of refs) {
     const assetPath = join(WEB_ROOT, 'dist', ref);
-    if (existsSync(assetPath)) {
+    if (!existsSync(assetPath)) {
+      errors.push(`web/dist/index.html references missing asset: ${ref}`);
+    } else {
       firstPaintGzipBytes += gzipSync(readFileSync(assetPath)).length;
     }
   }
@@ -129,7 +146,7 @@ for (const md of mdFiles) {
     if (!link || /^(?:https?:|mailto:|#)/i.test(link)) continue;
     const resolved = resolve(dir, link);
     if (!existsSync(resolved)) {
-      errors.push(`${md.replace(REPO_ROOT + '/', '')}: broken local reference -> ${link}`);
+      errors.push(`${toPosixRel(md)}: broken local reference -> ${link}`);
     }
   }
 }

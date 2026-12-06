@@ -4,18 +4,23 @@
 **/target/
 
 # Data & runtime secrets
-/data/
+data/
 *.db
+*.db-journal
 *.db-shm
 *.db-wal
 secret.key
+.env
+.env.*
+!.env.example
 
 # Node / Vite
 /web/node_modules/
 /web/dist/
 
-# Blender temp renders
+# Blender temp renders & working files
 /blender/renders/
+*.blend
 *.blend1
 
 # OS / Editor

@@ -39,16 +39,16 @@ export function prefersReducedMotion(): boolean {
 }
 
 /**
- * Create a clean PMREM studio environment texture for realistic PBR reflections
+ * Create a clean PMREM studio environment render target for realistic PBR reflections
  * on brushed brass, obsidian Go stones, rosewood lacquer, and soapstone.
  */
-export function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+export function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const room = new RoomEnvironment();
   const envTarget = pmrem.fromScene(room, 0.045);
   room.dispose();
   pmrem.dispose();
-  return envTarget.texture;
+  return envTarget;
 }
 
 /**

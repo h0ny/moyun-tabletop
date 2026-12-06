@@ -7,7 +7,10 @@ use chrono::{DateTime, Utc};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
 
-use super::{DbError, MatchRecord, MatchSummaryRow, SessionRecord, Storage, User};
+use super::{
+    clamp_match_limit, count_steps_in_json, DbError, MatchRecord, MatchSummaryRow, SessionRecord,
+    Storage, User,
+};
 
 #[derive(Debug, Clone)]
 pub struct SqliteStore {
@@ -30,10 +33,12 @@ impl SqliteStore {
             .foreign_keys(true);
 
         let pool_builder = if is_memory {
-            // In-memory SQLite databases live per-connection; keep a single shared connection.
+            // In-memory SQLite databases live per-connection; never evict the sole connection.
             SqlitePoolOptions::new()
                 .max_connections(1)
                 .min_connections(1)
+                .idle_timeout(None)
+                .max_lifetime(None)
         } else {
             SqlitePoolOptions::new().max_connections(5)
         };
@@ -46,6 +51,7 @@ impl SqliteStore {
     }
 
     pub async fn list_match_records(&self, limit: i64) -> Result<Vec<MatchRecord>, DbError> {
+        let limit = clamp_match_limit(limit);
         let rows = sqlx::query(
             "SELECT id, room_code, game_type, players_json, outcome_json, steps_json, finished_at \
              FROM match_records \
@@ -99,6 +105,7 @@ impl SqliteStore {
     }
 
     pub async fn list_match_summaries(&self, limit: i64) -> Result<Vec<MatchSummaryRow>, DbError> {
+        let limit = clamp_match_limit(limit);
         let rows = sqlx::query(
             "SELECT id, room_code, game_type, players_json, outcome_json, step_count, \
                     CASE WHEN step_count IS NULL THEN steps_json ELSE '[]' END AS legacy_steps_json, \
@@ -177,7 +184,9 @@ impl Storage for SqliteStore {
 
         match result {
             Ok(_) => Ok(()),
-            Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
+            Err(sqlx::Error::Database(db_err))
+                if db_err.is_unique_violation() && db_err.message().contains("username") =>
+            {
                 Err(DbError::UsernameTaken)
             }
             Err(err) => Err(DbError::Sqlx(err)),
@@ -211,9 +220,8 @@ impl Storage for SqliteStore {
     }
 
     async fn save_match_record(&self, record: &MatchRecord) -> Result<(), DbError> {
-        let step_count = serde_json::from_str::<Vec<serde_json::Value>>(&record.steps_json)
-            .map_or(0, |v| v.len());
-        self.save_match_record_with_meta(record, true, step_count)
+        let step_count = count_steps_in_json(&record.steps_json)?;
+        self.save_match_record_with_meta(record, false, step_count)
             .await
     }
 
@@ -301,7 +309,10 @@ fn row_to_match_summary(row: sqlx::sqlite::SqliteRow) -> Result<MatchSummaryRow,
         Some(n) if n >= 0 => n as usize,
         _ => {
             let legacy_steps: String = row.try_get("legacy_steps_json")?;
-            serde_json::from_str::<Vec<serde_json::Value>>(&legacy_steps).map_or(0, |v| v.len())
+            count_steps_in_json(&legacy_steps).unwrap_or_else(|err| {
+                tracing::warn!(error = %err, "legacy match record has malformed steps_json");
+                0
+            })
         }
     };
     Ok(MatchSummaryRow {

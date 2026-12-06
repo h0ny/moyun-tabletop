@@ -1124,6 +1124,11 @@ fn detect_airplane_singles(counts: &[u8; 18], k: usize) -> Option<u8> {
             rem[usize::from(r)] -= 3;
         }
 
+        // Body ranks must not also be used as single kickers (forbids splitting Bombs like 5555+6666).
+        if !(start..=end).all(|r| rem[usize::from(r)] == 0) {
+            continue;
+        }
+
         // Kicker cannot be Rocket.
         if rem[usize::from(RANK_SMALL_JOKER)] >= 1 && rem[usize::from(RANK_BIG_JOKER)] >= 1 {
             continue;
@@ -1164,7 +1169,8 @@ fn detect_airplane_pairs(counts: &[u8; 18], k: usize) -> Option<u8> {
             rem[usize::from(r)] -= 3;
         }
 
-        // Every remaining rank must be 0 or 2 (automatically forbids Rocket, Bomb, odd kickers, and extending triples).
+        // Body ranks must not contain leftover cards, then every remaining rank must be 0 or 2
+        // (forbids Rocket, Bomb, odd kickers, and extending triples).
         let mut pair_count = 0_usize;
         let mut valid = true;
         for &c in rem.iter().skip(usize::from(RANK_MIN)) {
@@ -1362,8 +1368,10 @@ mod tests {
         assert!(classify_pattern3(&cards_from_ranks(&[5, 5, 5, 5, 16, 17])).is_err());
         assert!(classify_pattern3(&cards_from_ranks(&[3, 3, 3, 4, 4, 4, 16, 17])).is_err());
 
-        // Kicker cannot be Bomb
+        // Kicker cannot be Bomb or reuse triples from a 4-of-a-kind bomb in the airplane body
         assert!(classify_pattern3(&cards_from_ranks(&[5, 5, 5, 5, 8, 8, 8, 8])).is_err());
+        assert!(classify_pattern3(&cards_from_ranks(&[5, 5, 5, 5, 6, 6, 6, 6])).is_err());
+        assert!(classify_pattern3(&cards_from_ranks(&[5, 5, 5, 5, 6, 6, 6, 8])).is_err());
         assert!(
             classify_pattern3(&cards_from_ranks(&[3, 3, 3, 4, 4, 4, 5, 5, 5, 5])).is_err()
         );

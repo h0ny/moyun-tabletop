@@ -37,6 +37,8 @@ export class JunqiTagManager {
   private readonly storageKey: string;
   private tags = new Map<number, string>();
   private popoverEl: HTMLDivElement | null = null;
+  private openPieceId: number | null = null;
+  private docsListening = false;
   private onChange: (() => void) | null = null;
   private readonly handleDocPointerDown: (ev: PointerEvent) => void;
   private readonly handleDocKeyDown: (ev: KeyboardEvent) => void;
@@ -55,8 +57,6 @@ export class JunqiTagManager {
         this.closePopover();
       }
     };
-    document.addEventListener('pointerdown', this.handleDocPointerDown);
-    document.addEventListener('keydown', this.handleDocKeyDown);
   }
 
   setOnChange(cb: () => void): void {
@@ -91,13 +91,16 @@ export class JunqiTagManager {
 
   /** Remove tags for dead or server-revealed pieces so annotations stay clean. */
   syncWithPieces(pieces: JunqiPieceView[]): void {
-    if (this.tags.size === 0) return;
     const liveHidden = new Set<number>();
     for (const p of pieces) {
       if (p.kind === null && !p.revealed) {
         liveHidden.add(p.id);
       }
     }
+    if (this.openPieceId !== null && !liveHidden.has(this.openPieceId)) {
+      this.closePopover();
+    }
+    if (this.tags.size === 0) return;
     let changed = false;
     for (const id of [...this.tags.keys()]) {
       if (!liveHidden.has(id)) {
@@ -112,6 +115,7 @@ export class JunqiTagManager {
 
   openPopover(pieceId: number, clientX: number, clientY: number, teamLabel: string): void {
     this.closePopover();
+    this.openPieceId = pieceId;
 
     const current = this.tags.get(pieceId) ?? null;
     const pop = document.createElement('div');
@@ -161,6 +165,11 @@ export class JunqiTagManager {
 
     document.body.appendChild(pop);
     this.popoverEl = pop;
+    if (!this.docsListening) {
+      document.addEventListener('pointerdown', this.handleDocPointerDown);
+      document.addEventListener('keydown', this.handleDocKeyDown);
+      this.docsListening = true;
+    }
 
     // Position beside cursor and clamp inside viewport
     const rect = pop.getBoundingClientRect();
@@ -174,12 +183,16 @@ export class JunqiTagManager {
   closePopover(): void {
     this.popoverEl?.remove();
     this.popoverEl = null;
+    this.openPieceId = null;
+    if (this.docsListening) {
+      document.removeEventListener('pointerdown', this.handleDocPointerDown);
+      document.removeEventListener('keydown', this.handleDocKeyDown);
+      this.docsListening = false;
+    }
   }
 
   destroy(): void {
     this.closePopover();
-    document.removeEventListener('pointerdown', this.handleDocPointerDown);
-    document.removeEventListener('keydown', this.handleDocKeyDown);
   }
 
   private load(): void {

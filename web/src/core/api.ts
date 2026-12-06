@@ -9,6 +9,8 @@ import type {
   UserPublic,
 } from './types';
 
+export const DEFAULT_RECONNECT_GRACE_SECS = 180;
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -21,15 +23,23 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
-    ...init,
-  });
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const { headers: initHeaders, ...restInit } = init;
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  if (initHeaders) {
+    new Headers(initHeaders).forEach((val, key) => headers.set(key, val));
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      credentials: 'same-origin',
+      ...restInit,
+      headers,
+    });
+  } catch {
+    throw new ApiError('网络请求失败，请检查连接后重试', 0, 'network_error');
+  }
 
   const text = await res.text();
   let data: unknown = null;
@@ -37,17 +47,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     try {
       data = JSON.parse(text);
     } catch {
-      data = null;
+      if (!res.ok) {
+        throw new ApiError(res.statusText || `请求失败 (${res.status})`, res.status, 'http_error');
+      }
+      throw new ApiError('服务器返回格式异常', res.status, 'invalid_json');
     }
   }
 
   if (!res.ok) {
-    const errObj = data as { message?: string; error?: string; code?: string } | null;
+    const errObj = (data && typeof data === 'object' ? data : null) as
+      | { message?: string; error?: string; code?: string }
+      | null;
     const msg = errObj?.message || errObj?.error || `请求失败 (${res.status})`;
     throw new ApiError(msg, res.status, errObj?.code ?? 'http_error');
   }
 
-  return data as T;
+  return (data ?? {}) as T;
 }
 
 /* === Health Endpoint === */
@@ -181,6 +196,7 @@ export function formatOutcomeReason(reason: string): string {
     insufficient_material: '子力不足',
     fifty_move_rule: '50 回合规则和棋',
     threefold_repetition: '三次重复局面和棋',
+    timeout_insufficient_material: '超时（对方子力不足和棋）',
     natural_move_limit: '50 回合无吃子',
     wxf_perpetual_check: '长将判负',
     wxf_perpetual_chase: '长捉判负',
@@ -204,13 +220,13 @@ export function formatOutcomeReason(reason: string): string {
     disconnect_timeout: '断线超时',
     finished: '对局结束',
   };
-  if (map[reason]) return map[reason];
+  if (Object.prototype.hasOwnProperty.call(map, reason)) return map[reason];
   if (/^seat_\d+_disconnected$/.test(reason)) return '断线超时';
   return reason;
 }
 
 export function formatReconnectGrace(secs: number | null | undefined): string {
-  const s = secs ?? 180;
+  const s = secs ?? DEFAULT_RECONNECT_GRACE_SECS;
   if (s >= 60 && s % 60 === 0) {
     return `${s / 60} 分钟`;
   }

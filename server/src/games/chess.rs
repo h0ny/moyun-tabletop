@@ -609,13 +609,26 @@ impl ChessGame {
                 }
             }
         }
-        match minors.as_slice() {
-            [] | [_] => true,
-            [(s1, ChessPieceKind::Bishop, c1), (s2, ChessPieceKind::Bishop, c2)] => {
-                s1 != s2 && c1 == c2
-            }
-            _ => false,
+        if minors.len() <= 1 {
+            return true;
         }
+        if let Some((_, first_kind, first_color)) = minors.first().copied()
+            && first_kind == ChessPieceKind::Bishop
+        {
+            return minors
+                .iter()
+                .all(|(_, kind, color)| *kind == ChessPieceKind::Bishop && *color == first_color);
+        }
+        false
+    }
+
+    fn side_has_only_king(&self, side: ChessSide) -> bool {
+        self.board.iter().flatten().all(|cell| {
+            !matches!(
+                cell,
+                Some(p) if p.side == side && p.kind != ChessPieceKind::King
+            )
+        })
     }
 
     fn finish_win(&mut self, winner: Seat, reason: &str, events: &mut Vec<GameEvent>) {
@@ -626,6 +639,7 @@ impl ChessGame {
             reason: reason.to_string(),
             scores: None,
         };
+        self.draw_offer_from = None;
         self.phase = Phase::Finished;
         self.outcome = Some(outcome.clone());
         events.push(GameEvent {
@@ -642,6 +656,7 @@ impl ChessGame {
             reason: reason.to_string(),
             scores: None,
         };
+        self.draw_offer_from = None;
         self.phase = Phase::Finished;
         self.outcome = Some(outcome.clone());
         events.push(GameEvent {
@@ -662,12 +677,17 @@ impl ChessGame {
         let Some(side) = ChessSide::from_seat(seat) else {
             return Err(GameError::InvalidSeat(seat));
         };
-        let winner = side.opposite().seat();
+        let winner_side = side.opposite();
+        let winner = winner_side.seat();
         let mut events = vec![GameEvent {
             kind: event_kind.into(),
             payload: json!({ "seat": seat }),
         }];
-        self.finish_win(winner, reason, &mut events);
+        if self.side_has_only_king(winner_side) || self.is_insufficient_material() {
+            self.finish_draw("timeout_insufficient_material", &mut events);
+        } else {
+            self.finish_win(winner, reason, &mut events);
+        }
         Ok(events)
     }
 }
@@ -1067,5 +1087,48 @@ mod tests {
         assert_eq!(gr.phase(), Phase::Finished);
         assert!(gr.outcome().unwrap().is_draw);
         assert_eq!(gr.outcome().unwrap().reason, "threefold_repetition");
+    }
+
+    #[test]
+    fn insufficient_material_and_timeout_draw_rules() {
+        // Same-color bishops on both sides (K+B vs K+B on dark squares) => automatic draw.
+        let mut sb = ChessGame::new();
+        sb.board = [[None; BOARD_DIM]; BOARD_DIM];
+        sb.castling = CastlingRights::default();
+        sb.board[7][4] = Some(ChessPiece { side: ChessSide::White, kind: ChessPieceKind::King });
+        sb.board[0][4] = Some(ChessPiece { side: ChessSide::Black, kind: ChessPieceKind::King });
+        sb.board[6][5] = Some(ChessPiece { side: ChessSide::White, kind: ChessPieceKind::Bishop }); // (6+5)%2=1
+        sb.board[1][2] = Some(ChessPiece { side: ChessSide::Black, kind: ChessPieceKind::Bishop }); // (1+2)%2=1
+        assert!(sb.is_insufficient_material());
+
+        // Same-color bishops on the same side (K+BB same color vs K) => automatic draw.
+        sb.board[1][2] = None;
+        sb.board[5][4] = Some(ChessPiece { side: ChessSide::White, kind: ChessPieceKind::Bishop }); // (5+4)%2=1
+        assert!(sb.is_insufficient_material());
+
+        // Opposite-color bishops (K+B dark vs K+B light) => NOT insufficient material.
+        let mut ob = ChessGame::new();
+        ob.board = [[None; BOARD_DIM]; BOARD_DIM];
+        ob.castling = CastlingRights::default();
+        ob.board[7][4] = Some(ChessPiece { side: ChessSide::White, kind: ChessPieceKind::King });
+        ob.board[0][4] = Some(ChessPiece { side: ChessSide::Black, kind: ChessPieceKind::King });
+        ob.board[6][5] = Some(ChessPiece { side: ChessSide::White, kind: ChessPieceKind::Bishop }); // dark
+        ob.board[1][3] = Some(ChessPiece { side: ChessSide::Black, kind: ChessPieceKind::Bishop }); // light
+        assert!(!ob.is_insufficient_material());
+
+        // Timeout when opponent only has bare King (White K vs Black K+Q, Black times out) => draw!
+        let mut to_draw = ChessGame::new();
+        to_draw.board = [[None; BOARD_DIM]; BOARD_DIM];
+        to_draw.castling = CastlingRights::default();
+        to_draw.board[7][4] = Some(ChessPiece { side: ChessSide::White, kind: ChessPieceKind::King });
+        to_draw.board[0][4] = Some(ChessPiece { side: ChessSide::Black, kind: ChessPieceKind::King });
+        to_draw.board[1][4] = Some(ChessPiece { side: ChessSide::Black, kind: ChessPieceKind::Queen });
+        to_draw.apply(0, ChessAction::OfferDraw).unwrap();
+        assert_eq!(to_draw.draw_offer_from, Some(0));
+        to_draw.on_timeout(1).unwrap();
+        assert_eq!(to_draw.phase(), Phase::Finished);
+        assert!(to_draw.outcome().unwrap().is_draw);
+        assert_eq!(to_draw.outcome().unwrap().reason, "timeout_insufficient_material");
+        assert_eq!(to_draw.draw_offer_from, None);
     }
 }

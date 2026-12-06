@@ -19,7 +19,7 @@ body {
   font-size: 16px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* Subtle Xuan-paper fibrous grain overlay */
@@ -57,7 +57,8 @@ button {
 }
 
 :focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   box-shadow: var(--focus-ring);
 }
 
@@ -245,9 +246,18 @@ button {
 }
 
 .input:focus {
-  outline: none;
   border-color: var(--seal-red);
+}
+
+.input:focus:not(:focus-visible) {
+  outline: none;
   box-shadow: 0 0 0 3px var(--seal-red-soft);
+}
+
+@media (max-width: 720px) {
+  .input {
+    font-size: 16px;
+  }
 }
 
 .input::placeholder {

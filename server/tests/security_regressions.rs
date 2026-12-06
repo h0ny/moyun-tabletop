@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use game_server::auth::{load_or_create_secret_key, LoginRateLimiter};
-use game_server::db::Database;
+use game_server::db::{Database, DbError, User};
 use game_server::games::junqi::{JunqiAction, JunqiGame, PieceKind, Preset};
 use game_server::games::junqi2::Junqi2Game;
 use game_server::games::gomoku::{GomokuAction, GomokuGame};
@@ -730,4 +730,78 @@ fn draw_offer_spam_is_bounded_per_seat() {
             .expect("decline draw");
     }
     assert!(game.apply(0, GomokuAction::OfferDraw).is_err());
+}
+
+#[tokio::test]
+async fn non_host_rematch_denied_and_user_secrets_redacted() {
+    // 1. Database rejects unknown URL schemes and User Debug/Serialize redact password_hash
+    let bad_db = Database::connect("mysql://user:pass@localhost/game").await;
+    assert!(matches!(bad_db, Err(DbError::InvalidData(_))));
+
+    let u = User {
+        id: "u1".to_string(),
+        username: "secret_tester".to_string(),
+        password_hash: "super_secret_hash_value".to_string(),
+        created_at: chrono::Utc::now(),
+    };
+    let dbg = format!("{u:?}");
+    assert!(!dbg.contains("super_secret_hash_value"));
+    assert!(dbg.contains("[REDACTED]"));
+    let json_val = serde_json::to_value(&u).expect("serialize user");
+    assert!(json_val.get("password_hash").is_none());
+
+    // 2. Non-host cannot trigger rematch on finished room
+    let server = TestServer::spawn().await;
+    let (host, host_cookie) = register_user(&server, "rm_host").await;
+    let (guest, guest_cookie) = register_user(&server, "rm_guest").await;
+
+    let created: Value = host
+        .post(server.url("/api/rooms"))
+        .json(&json!({ "game_type": "gomoku", "name": "Rematch Host Gate" }))
+        .send()
+        .await
+        .expect("create")
+        .json()
+        .await
+        .expect("json");
+    let room_id = created["room"]["id"].as_str().expect("id").to_string();
+    assert_eq!(
+        guest
+            .post(server.url(&format!("/api/rooms/{room_id}/join")))
+            .send()
+            .await
+            .expect("join")
+            .status(),
+        StatusCode::OK
+    );
+
+    let mut ws_h = connect_ws(&server, &format!("/ws/rooms/{room_id}"), &host_cookie).await;
+    let mut ws_g = connect_ws(&server, &format!("/ws/rooms/{room_id}"), &guest_cookie).await;
+    let _ = wait_for_snapshot(&mut ws_h, |s| s["seats"][1]["connected"] == true).await;
+    let _ = wait_for_snapshot(&mut ws_g, |s| s["seats"][1]["connected"] == true).await;
+
+    send_json(&mut ws_g, json!({ "type": "ready", "payload": { "ready": true } })).await;
+    let _ = wait_for_snapshot(&mut ws_h, |s| s["seats"][1]["ready"] == true).await;
+    send_json(&mut ws_h, json!({ "type": "start" })).await;
+    let _ = wait_for_snapshot(&mut ws_h, |s| s["status"] == "playing").await;
+    let _ = wait_for_snapshot(&mut ws_g, |s| s["status"] == "playing").await;
+
+    send_json(&mut ws_g, json!({ "type": "action", "payload": { "action": "resign" } })).await;
+    let _ = wait_for_snapshot(&mut ws_h, |s| s["status"] == "finished").await;
+    let _ = wait_for_snapshot(&mut ws_g, |s| s["status"] == "finished").await;
+
+    // Guest tries rematch -> rejected with not_host
+    send_json(&mut ws_g, json!({ "type": "rematch" })).await;
+    let err_msg = loop {
+        let m = recv_json(&mut ws_g).await;
+        if m["type"] == "error" {
+            break m;
+        }
+    };
+    assert_eq!(err_msg["payload"]["code"], "not_host");
+
+    // Host triggers rematch -> resets to waiting cleanly
+    send_json(&mut ws_h, json!({ "type": "rematch" })).await;
+    let reset_snap = wait_for_snapshot(&mut ws_h, |s| s["status"] == "waiting").await;
+    assert_eq!(reset_snap["status"], "waiting");
 }
