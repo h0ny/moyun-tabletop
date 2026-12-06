@@ -80,12 +80,12 @@ export class ReplayController {
           </a>
           <div class="room-header__title">
             <span class="seal-stamp" id="replay-seal">复盘</span>
-            <h1 class="room-header__name" id="replay-title">正在载入棋谱…</h1>
+            <h1 class="room-header__name" id="replay-title">载入中…</h1>
             <span class="room-code-chip" id="replay-code">#----</span>
           </div>
         </div>
         <div class="room-header__right">
-          <span class="badge badge--finished">已终局 · 上帝视角复盘</span>
+          <span class="badge badge--finished">全视角复盘</span>
           <button type="button" class="btn btn--secondary btn--sm" id="btn-replay-rules">
             ${ICONS.book}
             <span>规则</span>
@@ -114,7 +114,7 @@ export class ReplayController {
     const title = document.getElementById('replay-title');
     const code = document.getElementById('replay-code');
     if (seal) seal.textContent = GAME_SHORT_SEALS[detail.game_type];
-    if (title) title.textContent = `${GAME_LABELS[detail.game_type]} · 棋谱重放`;
+    if (title) title.textContent = `${GAME_LABELS[detail.game_type]} 复盘`;
     if (code) code.textContent = `#${detail.room_code}`;
 
     document.getElementById('btn-replay-rules')?.addEventListener('click', () => {
@@ -167,7 +167,7 @@ export class ReplayController {
       <aside class="room-sidebar" aria-label="棋谱步骤记录">
         <div class="sidebar-card">
           <div class="sidebar-card__header">
-            <h2 class="sidebar-card__title">对局结果</h2>
+            <h2 class="sidebar-card__title">结果</h2>
             <span class="badge badge--finished">${escapeHtml(winnersText)}</span>
           </div>
           <div class="replay-players">
@@ -185,7 +185,7 @@ export class ReplayController {
                         : '负';
                 return `
                   <div class="seat-row ${won ? 'seat-row--active' : ''}">
-                    <span class="seat-row__name">席位 ${p.seat + 1} · ${escapeHtml(p.username || `席位 ${p.seat + 1}`)}</span>
+                    <span class="seat-row__name">${p.seat + 1} · ${escapeHtml(p.username || `席位 ${p.seat + 1}`)}</span>
                     <span class="font-mono" style="font-size:var(--text-xs);">${tag}</span>
                   </div>
                 `;
@@ -196,8 +196,8 @@ export class ReplayController {
 
         <div class="sidebar-card replay-timeline-card">
           <div class="sidebar-card__header">
-            <h2 class="sidebar-card__title">操作记录</h2>
-            <span class="seat-row__tag">共 ${detail.steps.length} 步</span>
+            <h2 class="sidebar-card__title">步骤</h2>
+            <span class="seat-row__tag">${detail.steps.length} 步</span>
           </div>
           <ol class="replay-timeline" id="rp-timeline">
             ${detail.steps
@@ -220,13 +220,17 @@ export class ReplayController {
 
     const stageRoot = document.getElementById('replay-stage-root');
     if (stageRoot) {
-      const ctx: GameRendererContext = {
-        sendAction: () => {
-          // Strictly read-only replay mode
-        },
-        getSeatName: (seat) => this.getSeatName(seat),
-      };
-      this.renderer = createRenderer(stageRoot, detail.game_type, ctx);
+      if (detail.steps.length === 0) {
+        stageRoot.innerHTML = `<div class="sidebar-card"><p style="margin:0;color:var(--ink-600);font-size:var(--text-sm);">无步骤记录</p></div>`;
+      } else {
+        const ctx: GameRendererContext = {
+          sendAction: () => {
+            // Strictly read-only replay mode
+          },
+          getSeatName: (seat) => this.getSeatName(seat),
+        };
+        this.renderer = createRenderer(stageRoot, detail.game_type, ctx);
+      }
     }
 
     document.getElementById('rp-first')?.addEventListener('click', () => {

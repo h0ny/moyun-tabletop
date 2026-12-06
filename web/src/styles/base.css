@@ -322,7 +322,7 @@ button {
   left: 0;
   right: 0;
   z-index: var(--z-dropdown);
-  max-height: 272px;
+  max-height: 216px;
   overflow-y: auto;
   padding: 6px;
   background: var(--paper-elevated);

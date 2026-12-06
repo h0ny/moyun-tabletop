@@ -44,7 +44,7 @@ export class GomokuRenderer implements GameRenderer {
           <div class="notice-banner" role="alert">
             <span>${this.ctx.getSeatName(view.draw_offer_from)} 提议和棋</span>
             <div class="game-toolbar__actions">
-              <button type="button" class="btn btn--primary btn--sm" data-act="accept-draw">同意和棋</button>
+              <button type="button" class="btn btn--primary btn--sm" data-act="accept-draw">同意</button>
               <button type="button" class="btn btn--secondary btn--sm" data-act="decline-draw">拒绝</button>
             </div>
           </div>
@@ -142,7 +142,7 @@ export class GomokuRenderer implements GameRenderer {
       <div class="game-toolbar">
         <div class="game-toolbar__status">
           <span class="seal-stamp">${turnColor || '终局'}</span>
-          <span>${isMyTurn ? '轮到你落子' : `当前行棋 · ${turnName}`}</span>
+          <span>${isMyTurn ? '轮到你' : view.current_turn !== null ? `轮到 ${turnName}` : '已终局'}</span>
           <span class="badge badge--neutral">第 ${view.move_count} 手</span>
         </div>
         ${

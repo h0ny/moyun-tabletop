@@ -40,57 +40,31 @@ const FILTER_OPTIONS: Array<{ key: FilterType; label: string }> = [
 
 const GAME_OPTIONS: Array<{ value: GameType; label: string; meta: string }> = [
   { value: 'gomoku', label: '五子棋', meta: '2人' },
-  { value: 'xiangqi', label: '中国象棋', meta: '2人 · WXF 2018' },
-  { value: 'doudizhu3', label: '三人斗地主', meta: '3人 · 2016标准' },
+  { value: 'xiangqi', label: '中国象棋', meta: '2人 · WXF' },
+  { value: 'doudizhu3', label: '三人斗地主', meta: '3人' },
   { value: 'doudizhu4', label: '四人斗地主', meta: '4人 · 两副牌' },
-  { value: 'junqi', label: '四国军棋', meta: '4人 · 2v2暗棋' },
+  { value: 'junqi', label: '四国军棋', meta: '4人 · 2v2' },
 ];
 
-const TIMER_PRESETS: Array<{ value: TimerPreset; label: string; meta: string }> = [
-  { value: 'unlimited', label: '不限时', meta: '自由节奏' },
-  { value: 'per30', label: '30秒每步', meta: '四国军棋默认' },
-  { value: 'per60', label: '60秒每步', meta: '从容步时' },
-  { value: 'bank15', label: '15分钟包干', meta: '快棋包干' },
-  { value: 'fischer10_10', label: '10分+10秒', meta: '每步加秒' },
-  { value: 'custom', label: '自定义计时', meta: '手动配置' },
+const TIMER_PRESETS: Array<{ value: TimerPreset; label: string; meta?: string }> = [
+  { value: 'unlimited', label: '不限时' },
+  { value: 'per30', label: '30秒/步', meta: '军棋默认' },
+  { value: 'per60', label: '60秒/步' },
+  { value: 'bank15', label: '15分钟包干' },
+  { value: 'fischer10_10', label: '10分+10秒' },
+  { value: 'custom', label: '自定义' },
 ];
 
 const GAME_PROOF_SPECS: Array<{
   type: GameType;
   title: string;
-  players: string;
-  spec: string;
+  meta: string;
 }> = [
-  {
-    type: 'gomoku',
-    title: '五子棋',
-    players: '2人',
-    spec: '15×15 自由规则，五连及长连胜，可选包干或步时。',
-  },
-  {
-    type: 'xiangqi',
-    title: '中国象棋',
-    players: '2人',
-    spec: 'WXF 2018 完整棋例，含将/杀/捉、真假根与困毙判负。',
-  },
-  {
-    type: 'doudizhu3',
-    title: '三人斗地主',
-    players: '3人',
-    spec: '2016 竞技二打一标准，含叫分、加倍/再加倍与春天。',
-  },
-  {
-    type: 'doudizhu4',
-    title: '四人斗地主',
-    players: '4人',
-    spec: '两副牌 108 张 rule90，8 张亮底，含天王炸弹与 4–8 炸。',
-  },
-  {
-    type: 'junqi',
-    title: '四国军棋',
-    players: '4人 2v2',
-    spec: '129 点铁路网暗棋，行营安全岛，司令阵亡亮军旗。',
-  },
+  { type: 'gomoku', title: '五子棋', meta: '2人 · 无禁手' },
+  { type: 'xiangqi', title: '中国象棋', meta: '2人 · WXF 2018' },
+  { type: 'doudizhu3', title: '三人斗地主', meta: '3人 · 2016 国标' },
+  { type: 'doudizhu4', title: '四人斗地主', meta: '4人 · 两副牌' },
+  { type: 'junqi', title: '四国军棋', meta: '4人 · 2v2 暗棋' },
 ];
 
 const STORAGE_3D_KEY = 'moyun_3d_enabled';
@@ -249,20 +223,14 @@ function renderShell(): void {
     <header class="lobby-header">
       <a class="brand-lockup" href="/">
         <span class="brand-lockup__mark" aria-hidden="true">${ICONS.logoMark}</span>
-        <span class="brand-lockup__text">
-          <span class="brand-lockup__title">墨韵棋社</span>
-          <span class="brand-lockup__sub">LAN TABLETOP</span>
-        </span>
+        <span class="brand-lockup__title">墨韵棋社</span>
       </a>
       <div class="header-actions" id="header-actions"></div>
     </header>
 
     <div class="lobby-main">
       <section class="lobby-hero" aria-label="对弈入口">
-        <div class="lobby-hero__copy">
-          <h1 class="lobby-hero__heading">局域网棋牌室</h1>
-          <p class="lobby-hero__lead">五子棋、中国象棋、三/四人斗地主与四国军棋。同一局域网打开即玩，支持观战与 60 秒断线回座。</p>
-        </div>
+        <h1 class="lobby-hero__heading">局域网棋牌室</h1>
         <div class="lobby-hero__cta">
           <form class="quick-join-form" id="quick-join-form" novalidate>
             <input
@@ -310,40 +278,22 @@ function renderShell(): void {
 
       <section id="rooms-container" aria-live="polite"></section>
 
-      <section class="proof-section" aria-label="支持棋牌与规则机制">
+      <section class="proof-section" aria-label="快速开局">
         <div class="proof-games-grid" id="proof-games-grid">
           ${GAME_PROOF_SPECS.map(
             (g) => `
               <article class="proof-game-card" data-proof-game="${g.type}">
-                <div>
-                  <div class="proof-game-card__head">
-                    <h2 class="proof-game-card__title">${g.title}</h2>
-                    <span class="seal-stamp">${GAME_SHORT_SEALS[g.type]}</span>
-                  </div>
-                  <p class="proof-game-card__spec">${g.spec}</p>
+                <div class="proof-game-card__head">
+                  <h2 class="proof-game-card__title">${g.title}</h2>
+                  <span class="seal-stamp">${GAME_SHORT_SEALS[g.type]}</span>
                 </div>
                 <div class="proof-game-card__foot">
-                  <span class="proof-game-card__players">${g.players}</span>
+                  <span class="proof-game-card__players">${g.meta}</span>
                   <button type="button" class="btn btn--ghost btn--sm" data-quick-create="${g.type}">开一局</button>
                 </div>
               </article>
             `
           ).join('')}
-        </div>
-
-        <div class="mechanism-strip" aria-label="对局运行机制">
-          <div class="mechanism-step">
-            <span class="mechanism-step__num">01</span>
-            <span><strong>注册入座</strong>：起名设密即开玩，Cookie 自动保持会话。</span>
-          </div>
-          <div class="mechanism-step">
-            <span class="mechanism-step__num">02</span>
-            <span><strong>服务端裁决</strong>：规则仅在 Rust 校验，观战与对手绝不收到暗子或手牌。</span>
-          </div>
-          <div class="mechanism-step">
-            <span class="mechanism-step__num">03</span>
-            <span><strong>断线续局</strong>：意外掉线自动暂停 60 秒，刷新页面直接回到原座位。</span>
-          </div>
         </div>
       </section>
     </div>
@@ -360,22 +310,22 @@ function renderShell(): void {
         <div class="modal__body">
           <div class="auth-tabs" role="tablist">
             <button type="button" class="auth-tab" role="tab" data-auth-mode="login" aria-selected="false">登录</button>
-            <button type="button" class="auth-tab" role="tab" data-auth-mode="register" aria-selected="true">注册新账号</button>
+            <button type="button" class="auth-tab" role="tab" data-auth-mode="register" aria-selected="true">注册</button>
           </div>
           <form id="auth-form" class="modal__body" novalidate>
             <div class="field">
               <label class="field__label" for="auth-username">用户名</label>
-              <input id="auth-username" name="username" class="input" type="text" autocomplete="username" minlength="2" maxlength="20" required placeholder="2–20 位字符" />
+              <input id="auth-username" name="username" class="input" type="text" autocomplete="username" minlength="2" maxlength="20" required placeholder="2–20 位" />
             </div>
             <div class="field">
               <label class="field__label" for="auth-password">密码</label>
               <input id="auth-password" name="password" class="input" type="password" autocomplete="new-password" minlength="4" maxlength="64" required placeholder="至少 4 位" />
             </div>
-            <p class="auth-trust-note">账号仅保存在本机局域网数据库，无需邮箱或手机号。</p>
+            <p class="auth-trust-note">仅存本机，无需邮箱手机</p>
             <div class="field__error" id="auth-error" role="alert"></div>
             <div class="modal__actions">
               <button type="button" class="btn btn--ghost" id="btn-cancel-auth">取消</button>
-              <button type="submit" class="btn btn--primary" id="btn-submit-auth">注册并进入</button>
+              <button type="submit" class="btn btn--primary" id="btn-submit-auth">注册</button>
             </div>
           </form>
         </div>
@@ -386,13 +336,13 @@ function renderShell(): void {
     <div class="modal-backdrop" id="history-modal-backdrop" hidden>
       <div class="modal history-modal" role="dialog" aria-modal="true" aria-labelledby="history-modal-title" id="history-modal">
         <div class="modal__header">
-          <h2 class="modal__title" id="history-modal-title">已结束对局 · 棋谱复盘</h2>
+          <h2 class="modal__title" id="history-modal-title">历史复盘</h2>
           <button type="button" class="btn btn--ghost btn--icon" id="btn-close-history" aria-label="关闭">
             ${ICONS.close}
           </button>
         </div>
         <div class="modal__body" id="history-list-body">
-          <p class="auth-trust-note">正在读取历史对局…</p>
+          <p class="auth-trust-note">加载中…</p>
         </div>
       </div>
     </div>
@@ -430,11 +380,11 @@ function renderShell(): void {
             </div>
           </div>
           <div class="field">
-            <label class="field__label" for="create-room-name">房间名称（可选）</label>
+            <label class="field__label" for="create-room-name">房间名</label>
             <input id="create-room-name" name="roomName" class="input" type="text" maxlength="28" placeholder="留空自动命名" />
           </div>
           <label class="switch-row" for="create-allow-spectators">
-            <span class="switch-row__label">允许好友观战（实时进度，自动隐藏暗子与手牌）</span>
+            <span class="switch-row__label">允许观战</span>
             <input id="create-allow-spectators" name="allowSpectators" class="switch-row__input" type="checkbox" checked />
           </label>
           <div class="field__error" id="create-error" role="alert"></div>
@@ -693,7 +643,7 @@ function setAuthMode(mode: 'login' | 'register'): void {
   });
   const submitBtn = document.getElementById('btn-submit-auth');
   if (submitBtn) {
-    submitBtn.textContent = mode === 'register' ? '注册并进入' : '登录';
+    submitBtn.textContent = mode === 'register' ? '注册' : '登录';
   }
   const passInput = document.getElementById('auth-password') as HTMLInputElement | null;
   if (passInput) {
@@ -743,12 +693,12 @@ async function openHistoryModal(): Promise<void> {
 
   backdrop.hidden = false;
   animateModalOpen(modal);
-  body.innerHTML = `<p class="auth-trust-note">正在读取历史对局…</p>`;
+  body.innerHTML = `<p class="auth-trust-note">加载中…</p>`;
 
   try {
     const matches = await listMatches();
     if (matches.length === 0) {
-      body.innerHTML = `<p class="auth-trust-note">暂无已结束的对局记录，打完一局后会自动保存到这里支持重放。</p>`;
+      body.innerHTML = `<p class="auth-trust-note">暂无已结束对局</p>`;
       return;
     }
     body.innerHTML = `<div class="history-list">${matches
@@ -771,7 +721,7 @@ async function openHistoryModal(): Promise<void> {
               <div class="room-card__title-row">
                 <span class="seal-stamp">${GAME_SHORT_SEALS[m.game_type]}</span>
                 <strong>${GAME_LABELS[m.game_type]} #${escapeHtml(m.room_code)}</strong>
-                <span class="badge badge--neutral">共 ${m.step_count} 步</span>
+                <span class="badge badge--neutral">${m.step_count} 步</span>
                 <span class="badge badge--finished">${escapeHtml(winText)}</span>
               </div>
               <div class="history-row__meta">${escapeHtml(names)} · ${timeStr}</div>
@@ -874,7 +824,7 @@ function renderRooms(): void {
   if (state.loadingRooms) {
     container.innerHTML = `
       <div class="empty-panel">
-        <p class="empty-panel__title">正在加载房间列表…</p>
+        <p class="empty-panel__title">加载中…</p>
       </div>
     `;
     return;
@@ -883,10 +833,7 @@ function renderRooms(): void {
   if (filtered.length === 0) {
     container.innerHTML = `
       <div class="empty-panel">
-        <div class="empty-panel__info">
-          <span class="seal-stamp seal-stamp--outline">空闲</span>
-          <p class="empty-panel__title">当前暂无房间，可直接点击上方「创建房间」或下方品类开局。</p>
-        </div>
+        <p class="empty-panel__title">暂无房间</p>
       </div>
     `;
     return;
@@ -1077,7 +1024,7 @@ async function bootstrap(): Promise<void> {
     state.dbBackend = healthResult.value.db;
     const statusBadge = document.getElementById('server-status-badge');
     if (statusBadge) {
-      statusBadge.textContent = `局域网在线 · ${healthResult.value.db.toUpperCase()}`;
+      statusBadge.textContent = `在线 · ${healthResult.value.db.toUpperCase()}`;
       statusBadge.hidden = false;
     }
   }

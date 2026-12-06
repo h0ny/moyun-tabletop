@@ -340,7 +340,7 @@ export class JunqiRenderer implements GameRenderer {
           <button type="button" class="btn btn--secondary btn--sm" data-preset="defensive" ${mySetupReady ? 'disabled' : ''}>铁桶阵</button>
           <button type="button" class="btn btn--secondary btn--sm" data-preset="aggressive" ${mySetupReady ? 'disabled' : ''}>突击阵</button>
           <button type="button" class="btn btn--primary btn--sm" data-act="confirm-setup" ${mySetupReady ? 'disabled' : ''}>${
-        mySetupReady ? '已锁定布阵' : '锁定布阵'
+        mySetupReady ? '已锁阵' : '锁阵'
       }</button>
         </div>
       `;
@@ -358,26 +358,26 @@ export class JunqiRenderer implements GameRenderer {
     }
 
     const battleBadge = view.last_battle
-      ? `<span class="badge badge--playing">上回交锋 · ${battleOutcomeText(view.last_battle.outcome)}</span>`
+      ? `<span class="badge badge--playing">${battleOutcomeText(view.last_battle.outcome)}</span>`
       : '';
 
     this.root.innerHTML = `
       ${drawBanner}
       <div class="game-toolbar">
         <div class="game-toolbar__status">
-          <span class="seal-stamp">${isSetup ? '布阵阶段' : isPlaying ? '对弈中' : '终局'}</span>
+          <span class="seal-stamp">${isSetup ? '布阵' : isPlaying ? '对弈' : '终局'}</span>
           ${
             isSetup
-              ? `<span>点击己方两枚棋子互换位置</span>`
+              ? `<span>点击两子互换</span>`
               : `<span>${
                   isMyTurn
-                    ? '轮到你行棋'
+                    ? '轮到你'
                     : view.current_turn !== null
-                      ? `当前 · ${this.ctx.getSeatName(view.current_turn)}`
+                      ? `轮到 ${this.ctx.getSeatName(view.current_turn)}`
                       : '已终局'
                 }</span>`
           }
-          ${isPlaying ? `<span class="badge badge--neutral">步数 ${view.total_plies} · 无吃子 ${view.no_capture_plies}/70</span>` : ''}
+          ${isPlaying ? `<span class="badge badge--neutral">${view.total_plies} 步 · 无吃子 ${view.no_capture_plies}/70</span>` : ''}
           ${battleBadge}
         </div>
         ${controlsHtml}

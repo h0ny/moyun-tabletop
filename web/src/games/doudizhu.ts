@@ -102,7 +102,7 @@ function renderCardMarkup(
 function renderPlayCell(play: DoudizhuTablePlayItem | null | undefined, bid: number | null | undefined, stage: string, doubled: boolean | null | undefined): string {
   if (stage === 'bidding') {
     if (bid === null || bid === undefined) {
-      return `<span class="seat-row__tag">等待叫分</span>`;
+      return `<span class="seat-row__tag">待叫分</span>`;
     }
     return bid === 0
       ? `<span class="badge badge--neutral">不叫</span>`
@@ -111,7 +111,7 @@ function renderPlayCell(play: DoudizhuTablePlayItem | null | undefined, bid: num
   if (stage === 'doubling' || stage === 'redoubling') {
     if (doubled === true) return `<span class="seal-stamp">加倍</span>`;
     if (doubled === false) return `<span class="badge badge--neutral">不加倍</span>`;
-    return `<span class="seat-row__tag">等待选择</span>`;
+    return `<span class="seat-row__tag">待选择</span>`;
   }
   if (!play) {
     return `<span class="seat-row__tag">待出牌</span>`;
@@ -196,13 +196,13 @@ export class DoudizhuRenderer implements GameRenderer {
 
     const stageLabel =
       view.stage === 'bidding'
-        ? '叫分定庄'
+        ? '叫分'
         : view.stage === 'doubling'
-          ? '农民加倍'
+          ? '加倍'
           : view.stage === 'redoubling'
-            ? '地主再加倍'
+            ? '再加倍'
             : view.stage === 'playing'
-              ? '出牌对弈'
+              ? '出牌'
               : '已终局';
 
     const opponentBoxes = opponentSeats
@@ -254,7 +254,7 @@ export class DoudizhuRenderer implements GameRenderer {
       centerHtml = `
         <span class="seal-stamp seal-stamp--outline">${stageLabel}</span>
         <div class="seat-row__name">${
-          isMyTurn ? '轮到你操作' : `等待 ${this.ctx.getSeatName(view.current_turn)}`
+          isMyTurn ? '轮到你' : `等待 ${this.ctx.getSeatName(view.current_turn)}`
         }</div>
       `;
     } else {
@@ -288,7 +288,7 @@ export class DoudizhuRenderer implements GameRenderer {
           <div class="ddz-action-bar">
             <button type="button" class="btn btn--secondary" data-act="pass" ${view.can_pass ? '' : 'disabled'}>不出</button>
             <button type="button" class="btn btn--ghost" data-act="clear" ${this.selectedIds.size === 0 ? 'disabled' : ''}>重选</button>
-            <button type="button" class="btn btn--primary" data-act="play" ${this.selectedIds.size === 0 ? 'disabled' : ''}>出牌 (${this.selectedIds.size})</button>
+            <button type="button" class="btn btn--primary" data-act="play" ${this.selectedIds.size === 0 ? 'disabled' : ''}>${this.selectedIds.size > 0 ? `出牌 ${this.selectedIds.size}` : '出牌'}</button>
           </div>
         `;
       }
@@ -337,7 +337,7 @@ export class DoudizhuRenderer implements GameRenderer {
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;flex-wrap:wrap;">
             <div style="display:flex;align-items:center;gap:8px;">
               ${view.landlord === mySeat ? `<span class="seal-stamp">地主</span>` : ''}
-              <strong>${this.ctx.getSeatName(mySeat)}（本席）</strong>
+              <strong>${this.ctx.getSeatName(mySeat)}</strong>
               <span class="badge badge--neutral">余 ${myHand.length} 张</span>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">${myPlayHtml}</div>
@@ -358,7 +358,7 @@ export class DoudizhuRenderer implements GameRenderer {
     } else {
       bottomHtml = `
         <div style="text-align:center;padding:12px;">
-          <span class="badge badge--neutral">观战视角 · 手牌加密隐藏</span>
+          <span class="badge badge--neutral">观战中 · 隐藏手牌</span>
         </div>
       `;
     }
@@ -476,7 +476,7 @@ export class DoudizhuRenderer implements GameRenderer {
     const clearBtn = this.root.querySelector<HTMLButtonElement>('[data-act="clear"]');
     if (playBtn) {
       playBtn.disabled = this.selectedIds.size === 0;
-      playBtn.textContent = `出牌 (${this.selectedIds.size})`;
+      playBtn.textContent = this.selectedIds.size > 0 ? `出牌 ${this.selectedIds.size}` : '出牌';
     }
     if (clearBtn) {
       clearBtn.disabled = this.selectedIds.size === 0;

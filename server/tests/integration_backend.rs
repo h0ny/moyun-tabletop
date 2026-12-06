@@ -564,10 +564,11 @@ async fn room_lifecycle_ws_auth_spectator_pause_reconnect_and_host_transfer() {
 
 #[tokio::test]
 async fn room_empty_auto_destroy_and_disconnect_timeout() {
-    // Use short pause grace (1s) and short empty TTL (1s) for fast deterministic testing.
+    // Use short pause grace (800ms) and empty TTL (1.8s) so heavy parallel CPU load
+    // never expires a freshly created room before its initial WebSocket connects.
     let server = TestServer::spawn_with_timeouts(
         Duration::from_millis(800),
-        Duration::from_millis(800),
+        Duration::from_millis(1800),
     )
     .await;
 
@@ -593,24 +594,29 @@ async fn room_empty_auto_destroy_and_disconnect_timeout() {
     let _ = recv_json(&mut ws_empty).await;
     send_json(&mut ws_empty, json!({ "type": "leave" })).await;
 
-    // Wait for ticker to auto-destroy the empty room.
-    tokio::time::sleep(Duration::from_millis(1600)).await;
-    let rooms_after: Value = c1
-        .get(server.url("/api/rooms"))
-        .send()
-        .await
-        .expect("list rooms")
-        .json()
-        .await
-        .expect("list json");
-    assert!(
-        rooms_after["rooms"]
+    // Poll until ticker auto-destroys the empty room (up to 4s).
+    let mut destroyed = false;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let rooms_after: Value = c1
+            .get(server.url("/api/rooms"))
+            .send()
+            .await
+            .expect("list rooms")
+            .json()
+            .await
+            .expect("list json");
+        if rooms_after["rooms"]
             .as_array()
             .expect("array")
             .iter()
-            .all(|r| r["id"] != empty_id),
-        "empty room should be auto-destroyed"
-    );
+            .all(|r| r["id"] != empty_id)
+        {
+            destroyed = true;
+            break;
+        }
+    }
+    assert!(destroyed, "empty room should be auto-destroyed");
 
     // 2. Disconnect timeout fires after pause_grace expires.
     let r_game: Value = c1

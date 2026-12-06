@@ -88,26 +88,12 @@
   filter: drop-shadow(0 2px 4px rgba(150, 40, 32, 0.22));
 }
 
-.brand-lockup__text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
 .brand-lockup__title {
   font-family: var(--font-serif);
   font-size: 1.25rem;
   font-weight: 700;
   letter-spacing: 0.14em;
   line-height: 1.1;
-}
-
-.brand-lockup__sub {
-  font-family: var(--font-mono);
-  font-size: 0.625rem;
-  letter-spacing: 0.16em;
-  color: var(--ink-600);
-  line-height: 1;
 }
 
 .header-actions {
@@ -194,28 +180,14 @@
   box-shadow: var(--shadow-paper);
 }
 
-.lobby-hero__copy {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
 .lobby-hero__heading {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: clamp(1.55rem, 2.8vw, 2.1rem);
+  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--ink-900);
   line-height: 1.2;
-}
-
-.lobby-hero__lead {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--ink-600);
-  line-height: 1.5;
 }
 
 .lobby-hero__cta {
@@ -427,13 +399,9 @@
 
 /* === Empty State (Compact, keeps 3D scroll unobstructed) === */
 .empty-panel {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  flex-wrap: wrap;
-  padding: var(--space-4) var(--space-5);
-  max-width: 560px;
+  padding: var(--space-3) var(--space-5);
   background: var(--paper-glass-strong);
   backdrop-filter: blur(10px);
   border: 1px solid var(--paper-border);
@@ -441,26 +409,17 @@
   box-shadow: var(--shadow-paper);
 }
 
-.empty-panel__info {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
 .empty-panel__title {
   margin: 0;
   font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--ink-800);
+  font-weight: 500;
+  color: var(--ink-600);
 }
 
-/* === Product-Proof Catalog & Mechanism Footer === */
+/* === Quick-Launch Game Catalog === */
 .proof-section {
   margin-top: auto;
-  padding-top: clamp(96px, 16vh, 180px);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+  padding-top: clamp(110px, 18vh, 210px);
 }
 
 .proof-games-grid {
@@ -474,7 +433,7 @@
   flex-direction: column;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-4);
+  padding: var(--space-3) var(--space-4);
   background: rgba(255, 253, 248, 0.72);
   backdrop-filter: blur(5px);
   border: 1px solid var(--paper-border);
@@ -504,13 +463,6 @@
   color: var(--ink-900);
 }
 
-.proof-game-card__spec {
-  margin: 0;
-  font-size: var(--text-xs);
-  color: var(--ink-600);
-  line-height: 1.45;
-}
-
 .proof-game-card__foot {
   display: flex;
   align-items: center;
@@ -521,40 +473,8 @@
 }
 
 .proof-game-card__players {
-  font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--ink-600);
-}
-
-.mechanism-strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background: rgba(251, 248, 241, 0.82);
-  backdrop-filter: blur(8px);
-  border: 1px solid var(--paper-border);
-  border-radius: var(--radius-md);
-}
-
-.mechanism-step {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  font-size: var(--text-xs);
-  color: var(--ink-600);
-}
-
-.mechanism-step__num {
-  font-family: var(--font-mono);
-  font-weight: 700;
-  color: var(--seal-red);
-  flex-shrink: 0;
-}
-
-.mechanism-step strong {
-  color: var(--ink-900);
-  font-weight: 600;
 }
 
 .auth-trust-note {
@@ -636,10 +556,6 @@
 @media (max-width: 1024px) {
   .proof-games-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .mechanism-strip {
-    grid-template-columns: 1fr;
   }
 }
 

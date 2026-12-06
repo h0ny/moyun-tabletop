@@ -164,6 +164,41 @@ export function formatTimerBadge(timer: TimerConfig | null | undefined): string 
   return '不限时';
 }
 
+export function formatOutcomeReason(reason: string): string {
+  const map: Record<string, string> = {
+    five_in_a_row: '五连胜',
+    board_full: '棋盘落满',
+    double_pass: '双方停手',
+    resign: '认输',
+    agreement: '双方和棋',
+    draw_agreed: '双方和棋',
+    checkmate: '将死',
+    stalemate: '困毙',
+    insufficient_material: '子力不足',
+    natural_move_limit: '50 回合无吃子',
+    wxf_perpetual_check: '长将判负',
+    wxf_perpetual_chase: '长捉判负',
+    wxf_repetition_draw: '重复局面和棋',
+    landlord_win: '地主胜',
+    landlord_win_spring: '地主春天',
+    landlord_win_sweep: '地主全胜',
+    farmers_win: '农民胜',
+    defenders_win: '农民胜',
+    defenders_win_anti_spring: '农民反春',
+    farmers_win_single_hand: '农民反春',
+    three_all_pass_rounds: '三次流局',
+    team_eliminated: '全队出局',
+    both_teams_eliminated: '双方出局',
+    '70_plies_without_capture': '70 步无吃子',
+    timeout: '超时',
+    disconnect_timeout: '断线超时',
+    finished: '对局结束',
+  };
+  if (map[reason]) return map[reason];
+  if (/^seat_\d+_disconnected$/.test(reason)) return '断线超时';
+  return reason;
+}
+
 export function formatMsClock(ms: number | null | undefined): string {
   if (ms == null || ms < 0) return '--:--';
   const totalSecs = Math.ceil(ms / 1000);

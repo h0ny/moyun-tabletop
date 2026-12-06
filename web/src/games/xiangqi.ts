@@ -120,7 +120,7 @@ export class XiangqiRenderer implements GameRenderer {
         : '';
 
     const wxfBanner = view.wxf_notice
-      ? `<div class="notice-banner notice-banner--alert" role="status">WXF 2018 提示：${view.wxf_notice}</div>`
+      ? `<div class="notice-banner notice-banner--alert" role="status">${view.wxf_notice}</div>`
       : '';
 
     // Board lines
@@ -271,7 +271,7 @@ export class XiangqiRenderer implements GameRenderer {
       <div class="game-toolbar">
         <div class="game-toolbar__status">
           <span class="seal-stamp">${turnLabel}</span>
-          <span>${isMyTurn ? '轮到你行棋' : `当前行棋 · ${turnName}`}</span>
+          <span>${isMyTurn ? '轮到你' : view.current_turn !== null ? `轮到 ${turnName}` : '已终局'}</span>
           <span class="badge badge--neutral">第 ${view.move_count} 着</span>
           <span class="badge badge--neutral">无吃子 ${view.halfmove_clock}/100</span>
         </div>

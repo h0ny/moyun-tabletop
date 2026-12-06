@@ -5,6 +5,7 @@ import './styles/room.css';
 import {
   fetchMe,
   formatMsClock,
+  formatOutcomeReason,
   formatTimerBadge,
   GAME_LABELS,
   GAME_SHORT_SEALS,
@@ -99,7 +100,7 @@ class RoomController {
     }
 
     if (!this.user) {
-      showToast('请先在大厅登录后再入席', 'error');
+      showToast('请先登录', 'error');
       window.setTimeout(() => {
         window.location.href = '/';
       }, 900);
@@ -179,18 +180,18 @@ class RoomController {
       <div class="modal-backdrop" id="leave-modal-backdrop" hidden>
         <div class="modal" role="dialog" aria-modal="true" aria-labelledby="leave-modal-title" id="leave-modal">
           <div class="modal__header">
-            <h2 class="modal__title" id="leave-modal-title">确认离开对局</h2>
+            <h2 class="modal__title" id="leave-modal-title">确认离开</h2>
             <button type="button" class="btn btn--ghost btn--icon" id="btn-close-leave" aria-label="关闭">
               ${ICONS.close}
             </button>
           </div>
           <div class="modal__body">
             <p style="margin:0;color:var(--ink-600);font-size:var(--text-sm);">
-              当前对局正在进行，离开将触发 60 秒断线倒计时；超时未归将按规则结算。
+              离开后立即按超时结算。
             </p>
             <div class="modal__actions">
-              <button type="button" class="btn btn--secondary" id="btn-cancel-leave">继续对弈</button>
-              <button type="button" class="btn btn--primary" id="btn-confirm-leave">确认离开</button>
+              <button type="button" class="btn btn--secondary" id="btn-cancel-leave">取消</button>
+              <button type="button" class="btn btn--primary" id="btn-confirm-leave">离开</button>
             </div>
           </div>
         </div>
@@ -274,13 +275,13 @@ class RoomController {
   private handleEvents(events: GameEvent[], _snapshot: RoomSnapshot): void {
     for (const ev of events) {
       if (ev.kind === 'draw_declined') {
-        showToast('对方拒绝了和棋提议', 'info');
+        showToast('对方拒绝和棋', 'info');
       } else if (ev.kind === 'timeout' || ev.kind === 'turn_timeout') {
-        showToast('行动超时，已按规则处理', 'info');
+        showToast('已超时', 'info');
       } else if (ev.kind === 'redeal' || ev.kind === 'bidding_redeal') {
         showToast('无人叫分，重新发牌', 'info');
       } else if (ev.kind === 'match_voided') {
-        showToast('本局已作废，房间回到候弈状态', 'info', 3200);
+        showToast('本局作废，已回到等待中', 'info', 3200);
       }
     }
   }
@@ -366,7 +367,7 @@ class RoomController {
               aria-label="换到席位 ${s.seat + 1}"
             >
               <span class="seat-marker" style="background:${marker.bg};color:${marker.color};">${marker.label}</span>
-              <span class="seat-row__tag">${mySeat !== null ? '点击换座至此' : '空席'}</span>
+              <span class="seat-row__tag">${mySeat !== null ? '换到此座' : '空席'}</span>
             </button>
           `;
         }
@@ -395,7 +396,7 @@ class RoomController {
     const spectatorsHtml =
       snap.spectators.length > 0
         ? snap.spectators.map((sp) => `<span class="spectator-chip">${escapeHtml(sp.username)}</span>`).join('')
-        : `<span class="seat-row__tag">暂无观战者</span>`;
+        : `<span class="seat-row__tag">无</span>`;
 
     body.innerHTML = `
       <div class="waiting-wrap">
@@ -412,14 +413,14 @@ class RoomController {
 
         <div class="waiting-bar">
           <div class="waiting-spectators">
-            <span>观战席：</span>
+            <span>观战</span>
             ${spectatorsHtml}
           </div>
           <div class="game-toolbar__actions">
             ${
               mySeatInfo && !isHost
                 ? `<button type="button" class="btn ${mySeatInfo.ready ? 'btn--secondary' : 'btn--primary'}" id="btn-toggle-ready">
-                    ${mySeatInfo.ready ? '取消准备' : '准备就绪'}
+                    ${mySeatInfo.ready ? '取消准备' : '准备'}
                   </button>`
                 : ''
             }
@@ -464,14 +465,14 @@ class RoomController {
           <aside class="table-sidebar" aria-label="对局信息与观战栏">
             <div class="side-panel">
               <h2 class="side-panel__title">
-                <span>对弈席位</span>
+                <span>席位</span>
                 <span class="badge badge--neutral" id="side-timer-label"></span>
               </h2>
               <div class="seat-list" id="side-seat-list"></div>
             </div>
             <div class="side-panel">
               <h2 class="side-panel__title">
-                <span>观战席</span>
+                <span>观战</span>
                 <span class="seat-row__tag" id="side-spec-count">0 人</span>
               </h2>
               <div class="spectator-chips" id="side-spectators"></div>
@@ -552,8 +553,8 @@ class RoomController {
               <div class="seat-row__info">
                 <span class="seat-marker" style="background:${marker.bg};color:${marker.color};">${marker.label}</span>
                 <div style="min-width:0;">
-                  <div class="seat-row__name">${escapeHtml(s.username || `席位 ${s.seat + 1}`)}${isMine ? '（我）' : ''}</div>
-                  <div class="seat-row__tag">${s.connected ? (isTurn ? '思考中' : '在线') : '断线重连中'}</div>
+                  <div class="seat-row__name">${escapeHtml(s.username || `席位 ${s.seat + 1}`)}${isMine ? ' · 我' : ''}</div>
+                  <div class="seat-row__tag">${s.connected ? (isTurn ? '思考中' : '在线') : '已断线'}</div>
                 </div>
               </div>
               <span class="clock-readout" data-seat-clock="${s.seat}">--:--</span>
@@ -570,7 +571,7 @@ class RoomController {
       specList.innerHTML =
         snap.spectators.length > 0
           ? snap.spectators.map((sp) => `<span class="spectator-chip">${escapeHtml(sp.username)}</span>`).join('')
-          : `<span class="seat-row__tag">暂无观战者</span>`;
+          : `<span class="seat-row__tag">无</span>`;
     }
 
     // Add or bind reopen settlement button when finished
@@ -632,7 +633,7 @@ class RoomController {
       const secs = Math.ceil(remMs / 1000);
       const clockEl = document.getElementById('pause-clock');
       if (clockEl) {
-        clockEl.textContent = `等待重连 · ${secs} 秒`;
+        clockEl.textContent = `${secs} 秒`;
       }
     }
 
@@ -702,7 +703,7 @@ class RoomController {
       sealEl.textContent = outcome.voided ? '作废' : outcome.is_draw ? '和棋' : isWin ? '胜出' : '终局';
     }
     if (titleEl) titleEl.textContent = title;
-    if (reasonEl) reasonEl.textContent = outcome.reason;
+    if (reasonEl) reasonEl.textContent = formatOutcomeReason(outcome.reason);
 
     if (scoresEl) {
       scoresEl.innerHTML = snap.seats
@@ -751,9 +752,9 @@ class RoomController {
 
   private resolveOutcomeTitle(outcome: GameOutcome, mySeat: Seat | null): string {
     if (outcome.voided) return '本局作废';
-    if (outcome.is_draw) return '握手言和';
+    if (outcome.is_draw) return '本局和棋';
     if (mySeat !== null) {
-      return outcome.winners.includes(mySeat) ? '大获全胜' : '惜败一局';
+      return outcome.winners.includes(mySeat) ? '本局胜出' : '本局落败';
     }
     const names = outcome.winners.map((s) => this.getSeatName(s)).join('、');
     return names ? `${names} 胜出` : '对局结束';
