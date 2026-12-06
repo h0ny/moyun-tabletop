@@ -149,3 +149,7 @@ docker compose --profile sqlite --profile postgres down
 
 **AI / 机器可读说明文件在哪？**
 站点根目录提供 `/llms.txt`（精简概览）、`/llms-full.txt`（完整规格）与 `/robots.txt`，便于搜索引擎与 AI 助手准确读取项目规则与部署参数。
+
+## 开源许可
+
+本项目采用 [MIT License](LICENSE) 开源。
