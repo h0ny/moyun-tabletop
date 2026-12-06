@@ -9,7 +9,7 @@
 
 ## 核心特性
 
-- **五套服务端权威规则引擎**：规则全部在 Rust 服务端校验与推进，前端仅发操作意图与渲染快照，杜绝两端规则不一致。
+- **七套服务端权威规则引擎**：规则全部在 Rust 服务端校验与推进，前端仅发操作意图与渲染快照，杜绝两端规则不一致。
 - **严格的多视角隐藏信息隔离**：支持建房开启/关闭观战；观战者实时接收走子、战况、手牌剩余张数与倒计时，暗子与未公开手牌由服务端 `Game::view(Viewer)` 物理裁剪，绝不下发给对手或观战者。
 - **SQLite 开箱即用，PostgreSQL 无缝切换**：默认内置零配置 SQLite（WAL 模式，`data/game.db`）；只需设置 `DATABASE_URL=postgres://...` 即自动切换 PostgreSQL 与对应迁移脚本，无需改代码或重编译。
 - **Blender 3D 大厅 + 2.5D 水墨牌桌**：Blender 5.3 程序化建模导出轻量化 GLB（合计 449 KB），Three.js 渲染悬浮宣纸画卷与墨韵粒子；牌桌采用高可读性 SVG + CSS 2.5D + GSAP 动效，兼顾桌面与移动端帧率。
@@ -23,8 +23,9 @@
 |---|---|---|---|
 | **五子棋** | 2 人 | 《中国五子棋竞赛规则（2025 版）》自由规则 | [docs/games/gomoku.md](docs/games/gomoku.md) |
 | **中国象棋** | 2 人 | 《世界象棋规则（WXF 2018）》完整棋例 | [docs/games/xiangqi.md](docs/games/xiangqi.md) |
+| **国际象棋** | 2 人 | FIDE 标准规则（含易位、过路兵、升变、逼和与三次重复） | [docs/games/chess.md](docs/games/chess.md) |
 | **三人 / 四人斗地主** | 3 人 / 4 人 | 2016 竞技二打一国标 / 腾讯 QQ 两副牌 `rule90` | [docs/games/doudizhu.md](docs/games/doudizhu.md) |
-| **四国军棋** | 4 人 (2v2) | 腾讯 QQ《四国军棋》129 点暗棋 | [docs/games/junqi.md](docs/games/junqi.md) |
+| **双人 / 四国军棋** | 2 人 / 4 人 | 60 点 1v1 暗棋 / 129 点 2v2 暗棋（支持右键敌子可视化备注） | [docs/games/junqi.md](docs/games/junqi.md) |
 
 <table>
   <tr>

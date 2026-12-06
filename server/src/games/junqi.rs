@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 
+use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -74,6 +75,7 @@ pub enum Preset {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Piece {
+    id: u16,
     seat: Seat,
     kind: PieceKind,
     revealed: bool,
@@ -102,6 +104,7 @@ pub struct BattleSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PieceView {
+    pub id: u16,
     pub node_id: u16,
     pub seat: Seat,
     pub kind: Option<PieceKind>,
@@ -385,7 +388,7 @@ impl BoardGraph {
 }
 
 /// 25 non-camp slots in a quadrant, ordered row-by-row from (0,0) to (5,4).
-const SETUP_SLOTS: [(usize, usize); 25] = [
+pub(crate) const SETUP_SLOTS: [(usize, usize); 25] = [
     (0, 0), (0, 1), (0, 2), (0, 3), (0, 4),
     (1, 0),         (1, 2),         (1, 4),
     (2, 0), (2, 1),         (2, 3), (2, 4),
@@ -394,7 +397,7 @@ const SETUP_SLOTS: [(usize, usize); 25] = [
     (5, 0), (5, 1), (5, 2), (5, 3), (5, 4),
 ];
 
-fn preset_layout(preset: Preset) -> [PieceKind; 25] {
+pub(crate) fn preset_layout(preset: Preset) -> [PieceKind; 25] {
     use PieceKind::*;
     match preset {
         Preset::Standard => [
@@ -531,9 +534,10 @@ impl JunqiGame {
             *slot = None;
         }
         let layout = preset_layout(preset);
-        for (&(r, c), &kind) in SETUP_SLOTS.iter().zip(layout.iter()) {
+        for (idx, (&(r, c), &kind)) in SETUP_SLOTS.iter().zip(layout.iter()).enumerate() {
             let node = quadrant_node(seat, r, c);
             self.board[usize::from(node)] = Some(Piece {
+                id: (seat * 32 + idx + 1) as u16,
                 seat,
                 kind,
                 revealed: false,
@@ -889,6 +893,7 @@ impl JunqiGame {
             return;
         }
         if self.setup_ready.iter().all(|&ready| ready) {
+            self.shuffle_piece_ids();
             self.phase = Phase::Playing;
             self.select_next_playable_seat(0, events);
             if self.phase == Phase::Playing {
@@ -898,6 +903,27 @@ impl JunqiGame {
                         "first_turn": self.current_turn,
                     }),
                 });
+            }
+        }
+    }
+
+    fn shuffle_piece_ids(&mut self) {
+        let mut rng = rand::thread_rng();
+        for seat in 0..SEAT_COUNT {
+            let nodes: Vec<usize> = self
+                .board
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| p.filter(|pc| pc.seat == seat).map(|_| i))
+                .collect();
+            let mut ids: Vec<u16> = (1..=nodes.len() as u16)
+                .map(|k| (seat * 32) as u16 + k)
+                .collect();
+            ids.shuffle(&mut rng);
+            for (node_idx, new_id) in nodes.into_iter().zip(ids) {
+                if let Some(ref mut piece) = self.board[node_idx] {
+                    piece.id = new_id;
+                }
             }
         }
     }
@@ -1247,6 +1273,7 @@ impl JunqiGame {
                 continue;
             };
             pieces.push(PieceView {
+                id: piece.id,
                 node_id: node_id as u16,
                 seat: piece.seat,
                 kind: Some(piece.kind),
@@ -1276,7 +1303,10 @@ impl JunqiGame {
 
 /// Resolves combat between `attacker` and `defender`.
 /// Returns `(outcome, attacker_survives, defender_survives, flag_captured)`.
-fn resolve_combat(attacker: PieceKind, defender: PieceKind) -> (BattleOutcome, bool, bool, bool) {
+pub(crate) fn resolve_combat(
+    attacker: PieceKind,
+    defender: PieceKind,
+) -> (BattleOutcome, bool, bool, bool) {
     if defender == PieceKind::Flag {
         return if attacker == PieceKind::Bomb {
             (BattleOutcome::FlagCaptured, false, false, true)
@@ -1385,6 +1415,7 @@ impl Game for JunqiGame {
                 || piece.revealed
                 || my_seat == Some(piece.seat);
             pieces.push(PieceView {
+                id: piece.id,
                 node_id: node_id as u16,
                 seat: piece.seat,
                 kind: visible.then_some(piece.kind),
@@ -1482,6 +1513,7 @@ mod tests {
 
     fn place(game: &mut JunqiGame, node: u16, seat: Seat, kind: PieceKind) {
         game.board[usize::from(node)] = Some(Piece {
+            id: node + 1,
             seat,
             kind,
             revealed: false,

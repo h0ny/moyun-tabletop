@@ -1051,7 +1051,7 @@ fn summarize_replay_step(
             let c = action.and_then(|v| v["col"].as_u64()).unwrap_or(0) + 1;
             format!("{who} 落子 ({r}, {c})")
         }
-        (GameType::Xiangqi, Some("move")) => {
+        (GameType::Xiangqi | GameType::Chess, Some("move")) => {
             let fr = action.and_then(|v| v["from"][0].as_u64()).unwrap_or(0);
             let fc = action.and_then(|v| v["from"][1].as_u64()).unwrap_or(0);
             let tr = action.and_then(|v| v["to"][0].as_u64()).unwrap_or(0);
@@ -1080,10 +1080,10 @@ fn summarize_replay_step(
                 .map_or(0, Vec::len);
             format!("{who} 出牌 {n} 张")
         }
-        (GameType::Junqi, Some("swap_setup")) => format!("{who} 调整布阵"),
-        (GameType::Junqi, Some("load_preset")) => format!("{who} 载入预设阵型"),
-        (GameType::Junqi, Some("confirm_setup")) => format!("{who} 锁定布阵"),
-        (GameType::Junqi, Some("move")) => {
+        (GameType::Junqi | GameType::Junqi2, Some("swap_setup")) => format!("{who} 调整布阵"),
+        (GameType::Junqi | GameType::Junqi2, Some("load_preset")) => format!("{who} 载入预设阵型"),
+        (GameType::Junqi | GameType::Junqi2, Some("confirm_setup")) => format!("{who} 锁定布阵"),
+        (GameType::Junqi | GameType::Junqi2, Some("move")) => {
             let from = action.and_then(|v| v["from"].as_u64()).unwrap_or(0);
             let to = action.and_then(|v| v["to"].as_u64()).unwrap_or(0);
             let battle = events.iter().any(|e| e.kind == "battle");

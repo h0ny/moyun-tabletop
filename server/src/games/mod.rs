@@ -1,7 +1,9 @@
+pub mod chess;
 pub mod doudizhu3;
 pub mod doudizhu4;
 pub mod gomoku;
 pub mod junqi;
+pub mod junqi2;
 pub mod xiangqi;
 
 use serde::{Deserialize, Serialize};
@@ -15,15 +17,17 @@ pub type Seat = usize;
 pub enum GameType {
     Gomoku,
     Xiangqi,
+    Chess,
     Doudizhu3,
     Doudizhu4,
     Junqi,
+    Junqi2,
 }
 
 impl GameType {
     pub fn player_count(self) -> usize {
         match self {
-            Self::Gomoku | Self::Xiangqi => 2,
+            Self::Gomoku | Self::Xiangqi | Self::Chess | Self::Junqi2 => 2,
             Self::Doudizhu3 => 3,
             Self::Doudizhu4 | Self::Junqi => 4,
         }
@@ -33,9 +37,11 @@ impl GameType {
         match self {
             Self::Gomoku => "五子棋",
             Self::Xiangqi => "中国象棋",
+            Self::Chess => "国际象棋",
             Self::Doudizhu3 => "斗地主（三人）",
             Self::Doudizhu4 => "斗地主（四人两副牌）",
             Self::Junqi => "四国军棋",
+            Self::Junqi2 => "双人军棋",
         }
     }
 
@@ -43,15 +49,17 @@ impl GameType {
         match self {
             Self::Gomoku => "gomoku",
             Self::Xiangqi => "xiangqi",
+            Self::Chess => "chess",
             Self::Doudizhu3 => "doudizhu3",
             Self::Doudizhu4 => "doudizhu4",
             Self::Junqi => "junqi",
+            Self::Junqi2 => "junqi2",
         }
     }
 
     pub fn default_timer(self) -> TimerConfig {
         match self {
-            Self::Junqi => TimerConfig {
+            Self::Junqi | Self::Junqi2 => TimerConfig {
                 per_move_secs: Some(30),
                 total_secs: None,
                 increment_secs: None,
@@ -144,9 +152,11 @@ pub trait Game: Send + Sync {
 pub enum GameEngine {
     Gomoku(gomoku::GomokuGame),
     Xiangqi(xiangqi::XiangqiGame),
+    Chess(chess::ChessGame),
     Doudizhu3(doudizhu3::Doudizhu3Game),
     Doudizhu4(doudizhu4::Doudizhu4Game),
     Junqi(junqi::JunqiGame),
+    Junqi2(junqi2::Junqi2Game),
 }
 
 impl GameEngine {
@@ -154,9 +164,11 @@ impl GameEngine {
         match game_type {
             GameType::Gomoku => Self::Gomoku(gomoku::GomokuGame::new()),
             GameType::Xiangqi => Self::Xiangqi(xiangqi::XiangqiGame::new()),
+            GameType::Chess => Self::Chess(chess::ChessGame::new()),
             GameType::Doudizhu3 => Self::Doudizhu3(doudizhu3::Doudizhu3Game::new()),
             GameType::Doudizhu4 => Self::Doudizhu4(doudizhu4::Doudizhu4Game::new()),
             GameType::Junqi => Self::Junqi(junqi::JunqiGame::new()),
+            GameType::Junqi2 => Self::Junqi2(junqi2::Junqi2Game::new()),
         }
     }
 
@@ -172,6 +184,11 @@ impl GameEngine {
                     .map_err(|e| GameError::InvalidPayload(e.to_string()))?;
                 g.apply(seat, action)
             }
+            Self::Chess(g) => {
+                let action = serde_json::from_value(payload)
+                    .map_err(|e| GameError::InvalidPayload(e.to_string()))?;
+                g.apply(seat, action)
+            }
             Self::Doudizhu3(g) => {
                 let action = serde_json::from_value(payload)
                     .map_err(|e| GameError::InvalidPayload(e.to_string()))?;
@@ -187,6 +204,11 @@ impl GameEngine {
                     .map_err(|e| GameError::InvalidPayload(e.to_string()))?;
                 g.apply(seat, action)
             }
+            Self::Junqi2(g) => {
+                let action = serde_json::from_value(payload)
+                    .map_err(|e| GameError::InvalidPayload(e.to_string()))?;
+                g.apply(seat, action)
+            }
         }
     }
 
@@ -194,9 +216,11 @@ impl GameEngine {
         match self {
             Self::Gomoku(g) => g.on_timeout(seat),
             Self::Xiangqi(g) => g.on_timeout(seat),
+            Self::Chess(g) => g.on_timeout(seat),
             Self::Doudizhu3(g) => g.on_timeout(seat),
             Self::Doudizhu4(g) => g.on_timeout(seat),
             Self::Junqi(g) => g.on_timeout(seat),
+            Self::Junqi2(g) => g.on_timeout(seat),
         }
     }
 
@@ -204,9 +228,11 @@ impl GameEngine {
         match self {
             Self::Gomoku(g) => g.on_disconnect_timeout(seat),
             Self::Xiangqi(g) => g.on_disconnect_timeout(seat),
+            Self::Chess(g) => g.on_disconnect_timeout(seat),
             Self::Doudizhu3(g) => g.on_disconnect_timeout(seat),
             Self::Doudizhu4(g) => g.on_disconnect_timeout(seat),
             Self::Junqi(g) => g.on_disconnect_timeout(seat),
+            Self::Junqi2(g) => g.on_disconnect_timeout(seat),
         }
     }
 
@@ -214,9 +240,11 @@ impl GameEngine {
         match self {
             Self::Gomoku(g) => serde_json::to_value(g.view(viewer)).expect("serialize gomoku view"),
             Self::Xiangqi(g) => serde_json::to_value(g.view(viewer)).expect("serialize xiangqi view"),
+            Self::Chess(g) => serde_json::to_value(g.view(viewer)).expect("serialize chess view"),
             Self::Doudizhu3(g) => serde_json::to_value(g.view(viewer)).expect("serialize doudizhu3 view"),
             Self::Doudizhu4(g) => serde_json::to_value(g.view(viewer)).expect("serialize doudizhu4 view"),
             Self::Junqi(g) => serde_json::to_value(g.view(viewer)).expect("serialize junqi view"),
+            Self::Junqi2(g) => serde_json::to_value(g.view(viewer)).expect("serialize junqi2 view"),
         }
     }
 
@@ -229,6 +257,9 @@ impl GameEngine {
             Self::Xiangqi(g) => {
                 serde_json::to_value(g.view(Viewer::Spectator)).expect("serialize xiangqi replay")
             }
+            Self::Chess(g) => {
+                serde_json::to_value(g.view(Viewer::Spectator)).expect("serialize chess replay")
+            }
             Self::Doudizhu3(g) => {
                 serde_json::to_value(g.replay_view()).expect("serialize doudizhu3 replay")
             }
@@ -238,6 +269,9 @@ impl GameEngine {
             Self::Junqi(g) => {
                 serde_json::to_value(g.replay_view()).expect("serialize junqi replay")
             }
+            Self::Junqi2(g) => {
+                serde_json::to_value(g.replay_view()).expect("serialize junqi2 replay")
+            }
         }
     }
 
@@ -245,9 +279,11 @@ impl GameEngine {
         match self {
             Self::Gomoku(g) => g.phase(),
             Self::Xiangqi(g) => g.phase(),
+            Self::Chess(g) => g.phase(),
             Self::Doudizhu3(g) => g.phase(),
             Self::Doudizhu4(g) => g.phase(),
             Self::Junqi(g) => g.phase(),
+            Self::Junqi2(g) => g.phase(),
         }
     }
 
@@ -255,9 +291,11 @@ impl GameEngine {
         match self {
             Self::Gomoku(g) => g.current_turn(),
             Self::Xiangqi(g) => g.current_turn(),
+            Self::Chess(g) => g.current_turn(),
             Self::Doudizhu3(g) => g.current_turn(),
             Self::Doudizhu4(g) => g.current_turn(),
             Self::Junqi(g) => g.current_turn(),
+            Self::Junqi2(g) => g.current_turn(),
         }
     }
 
@@ -265,9 +303,11 @@ impl GameEngine {
         match self {
             Self::Gomoku(g) => g.active_timer_seats(),
             Self::Xiangqi(g) => g.active_timer_seats(),
+            Self::Chess(g) => g.active_timer_seats(),
             Self::Doudizhu3(g) => g.active_timer_seats(),
             Self::Doudizhu4(g) => g.active_timer_seats(),
             Self::Junqi(g) => g.active_timer_seats(),
+            Self::Junqi2(g) => g.active_timer_seats(),
         }
     }
 
@@ -275,9 +315,11 @@ impl GameEngine {
         match self {
             Self::Gomoku(g) => g.is_seat_eliminated(seat),
             Self::Xiangqi(g) => g.is_seat_eliminated(seat),
+            Self::Chess(g) => g.is_seat_eliminated(seat),
             Self::Doudizhu3(g) => g.is_seat_eliminated(seat),
             Self::Doudizhu4(g) => g.is_seat_eliminated(seat),
             Self::Junqi(g) => g.is_seat_eliminated(seat),
+            Self::Junqi2(g) => g.is_seat_eliminated(seat),
         }
     }
 
@@ -285,9 +327,11 @@ impl GameEngine {
         match self {
             Self::Gomoku(g) => g.outcome(),
             Self::Xiangqi(g) => g.outcome(),
+            Self::Chess(g) => g.outcome(),
             Self::Doudizhu3(g) => g.outcome(),
             Self::Doudizhu4(g) => g.outcome(),
             Self::Junqi(g) => g.outcome(),
+            Self::Junqi2(g) => g.outcome(),
         }
     }
 
@@ -306,6 +350,15 @@ impl GameEngine {
                     format!("第 {moves} 回合 · 将军")
                 } else {
                     format!("第 {moves} 回合")
+                }
+            }
+            Self::Chess(_) => {
+                let moves = view["move_count"].as_u64().unwrap_or(0);
+                let in_check = !view["in_check"].is_null();
+                if in_check {
+                    format!("第 {moves} 着 · 将军")
+                } else {
+                    format!("第 {moves} 着")
                 }
             }
             Self::Doudizhu3(_) | Self::Doudizhu4(_) => {
@@ -331,7 +384,8 @@ impl GameEngine {
                     }
                 }
             }
-            Self::Junqi(_) => {
+            Self::Junqi(_) | Self::Junqi2(_) => {
+                let total_seats = if matches!(self, Self::Junqi(_)) { 4 } else { 2 };
                 let stage = view["stage"].as_str().unwrap_or("setup");
                 match stage {
                     "setup" => {
@@ -339,7 +393,7 @@ impl GameEngine {
                             .as_array()
                             .map(|a| a.iter().filter(|v| v.as_bool() == Some(true)).count())
                             .unwrap_or(0);
-                        format!("布阵中 ({ready}/4)")
+                        format!("布阵中 ({ready}/{total_seats})")
                     }
                     "finished" => "本局已结束".to_string(),
                     _ => {
@@ -347,8 +401,8 @@ impl GameEngine {
                         let alive = view["eliminated"]
                             .as_array()
                             .map(|a| a.iter().filter(|v| v.as_bool() == Some(false)).count())
-                            .unwrap_or(4);
-                        format!("第 {plies} 步 · 存活 {alive}/4")
+                            .unwrap_or(total_seats);
+                        format!("第 {plies} 步 · 存活 {alive}/{total_seats}")
                     }
                 }
             }

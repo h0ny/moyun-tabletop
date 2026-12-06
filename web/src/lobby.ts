@@ -33,16 +33,20 @@ const FILTER_OPTIONS: Array<{ key: FilterType; label: string }> = [
   { key: 'all', label: '全部' },
   { key: 'gomoku', label: '五子棋' },
   { key: 'xiangqi', label: '中国象棋' },
+  { key: 'chess', label: '国际象棋' },
   { key: 'doudizhu3', label: '三人斗地主' },
   { key: 'doudizhu4', label: '四人斗地主' },
+  { key: 'junqi2', label: '双人军棋' },
   { key: 'junqi', label: '四国军棋' },
 ];
 
 const GAME_OPTIONS: Array<{ value: GameType; label: string; meta: string }> = [
   { value: 'gomoku', label: '五子棋', meta: '2人' },
   { value: 'xiangqi', label: '中国象棋', meta: '2人 · WXF' },
+  { value: 'chess', label: '国际象棋', meta: '2人 · FIDE' },
   { value: 'doudizhu3', label: '三人斗地主', meta: '3人' },
   { value: 'doudizhu4', label: '四人斗地主', meta: '4人 · 两副牌' },
+  { value: 'junqi2', label: '双人军棋', meta: '2人 · 暗棋' },
   { value: 'junqi', label: '四国军棋', meta: '4人 · 2v2' },
 ];
 
@@ -72,8 +76,10 @@ const GAME_PROOF_SPECS: Array<{
 }> = [
   { type: 'gomoku', title: '五子棋', meta: '2人 · 无禁手' },
   { type: 'xiangqi', title: '中国象棋', meta: '2人 · WXF 2018' },
+  { type: 'chess', title: '国际象棋', meta: '2人 · FIDE' },
   { type: 'doudizhu3', title: '三人斗地主', meta: '3人 · 2016 国标' },
   { type: 'doudizhu4', title: '四人斗地主', meta: '4人 · 两副牌' },
+  { type: 'junqi2', title: '双人军棋', meta: '2人 · 暗棋' },
   { type: 'junqi', title: '四国军棋', meta: '4人 · 2v2 暗棋' },
 ];
 
@@ -143,7 +149,7 @@ function escapeHtml(str: string): string {
 }
 
 function buildTimerConfig(preset: TimerPreset, gameType: GameType, form: HTMLFormElement): TimerConfig {
-  const setupSecs = gameType === 'junqi' ? 120 : null;
+  const setupSecs = gameType === 'junqi' || gameType === 'junqi2' ? 120 : null;
   switch (preset) {
     case 'unlimited':
       return { per_move_secs: null, total_secs: null, increment_secs: null, setup_secs: setupSecs };
@@ -435,7 +441,7 @@ function mountCreateRoomDropdowns(): void {
     value: 'gomoku',
     onChange: (game) => {
       state.lobby3d?.focusCard(game);
-      if (game === 'junqi') {
+      if (game === 'junqi' || game === 'junqi2') {
         timerDropdown?.setValue('per30', true);
       }
     },

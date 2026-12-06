@@ -25,9 +25,9 @@ export function resolvePieceKey(gameType: string | null | undefined): PieceKey |
   if (!gameType) return null;
   const normalized = gameType.toLowerCase().trim();
   if (normalized === 'gomoku') return 'gomoku';
-  if (normalized === 'xiangqi') return 'xiangqi';
+  if (normalized === 'xiangqi' || normalized === 'chess') return 'xiangqi';
   if (normalized.startsWith('doudizhu')) return 'doudizhu';
-  if (normalized === 'junqi') return 'junqi';
+  if (normalized === 'junqi' || normalized === 'junqi2') return 'junqi';
   return null;
 }
 

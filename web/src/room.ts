@@ -21,9 +21,11 @@ import type {
   UserPublic,
 } from './core/types';
 import { RoomSocket, type SocketStatus } from './core/ws';
+import { ChessRenderer } from './games/chess';
 import { DoudizhuRenderer } from './games/doudizhu';
 import { GomokuRenderer } from './games/gomoku';
 import { JunqiRenderer } from './games/junqi';
+import { Junqi2Renderer } from './games/junqi2';
 import type { GameRenderer } from './games/types';
 import { XiangqiRenderer } from './games/xiangqi';
 import type { Victory3DController } from './lobby3d/index';
@@ -42,6 +44,10 @@ const SEAT_MARKERS_BY_GAME: Record<GameType, Array<{ label: string; color: strin
     { label: '红', color: '#fffdf8', bg: '#b5342a' },
     { label: '黑', color: '#fffdf8', bg: '#1b1917' },
   ],
+  chess: [
+    { label: '白', color: '#1b1917', bg: '#eae2d3' },
+    { label: '黑', color: '#fffdf8', bg: '#1b1917' },
+  ],
   doudizhu3: [
     { label: '壹', color: '#fffdf8', bg: '#2e2a25' },
     { label: '贰', color: '#fffdf8', bg: '#2f5178' },
@@ -58,6 +64,10 @@ const SEAT_MARKERS_BY_GAME: Record<GameType, Array<{ label: string; color: strin
     { label: '◆', color: '#fffdf8', bg: '#2f5178' },
     { label: '▲', color: '#fffdf8', bg: '#9a691e' },
     { label: '■', color: '#fffdf8', bg: '#2c6e58' },
+  ],
+  junqi2: [
+    { label: '●', color: '#fffdf8', bg: '#b5342a' },
+    { label: '◆', color: '#fffdf8', bg: '#2f5178' },
   ],
 };
 
@@ -517,12 +527,18 @@ class RoomController {
       case 'xiangqi':
         this.renderer = new XiangqiRenderer(stage, ctx);
         break;
+      case 'chess':
+        this.renderer = new ChessRenderer(stage, ctx);
+        break;
       case 'doudizhu3':
       case 'doudizhu4':
         this.renderer = new DoudizhuRenderer(stage, ctx);
         break;
       case 'junqi':
         this.renderer = new JunqiRenderer(stage, ctx);
+        break;
+      case 'junqi2':
+        this.renderer = new Junqi2Renderer(stage, ctx);
         break;
     }
   }

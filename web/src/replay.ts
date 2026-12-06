@@ -11,9 +11,11 @@ import type {
   RoomSnapshot,
   Seat,
 } from './core/types';
+import { ChessRenderer } from './games/chess';
 import { DoudizhuRenderer } from './games/doudizhu';
 import { GomokuRenderer } from './games/gomoku';
 import { JunqiRenderer } from './games/junqi';
+import { Junqi2Renderer } from './games/junqi2';
 import type { GameRenderer, GameRendererContext } from './games/types';
 import { XiangqiRenderer } from './games/xiangqi';
 import { ICONS } from './ui/icons';
@@ -45,11 +47,15 @@ function createRenderer(
       return new GomokuRenderer(stage, ctx);
     case 'xiangqi':
       return new XiangqiRenderer(stage, ctx);
+    case 'chess':
+      return new ChessRenderer(stage, ctx);
     case 'doudizhu3':
     case 'doudizhu4':
       return new DoudizhuRenderer(stage, ctx);
     case 'junqi':
       return new JunqiRenderer(stage, ctx);
+    case 'junqi2':
+      return new Junqi2Renderer(stage, ctx);
   }
 }
 

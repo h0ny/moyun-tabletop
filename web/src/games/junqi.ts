@@ -7,6 +7,7 @@ import type {
   Seat,
 } from '../core/types';
 import { animateBattleFlash } from '../ui/motion';
+import { JunqiTagManager } from './junqi-tags';
 import type { GameRenderer, GameRendererContext } from './types';
 
 const GRID_STEP = 38;
@@ -148,16 +149,33 @@ export class JunqiRenderer implements GameRenderer {
   private selectedNode: number | null = null;
   private lastBattlePly = -1;
   private lastSnapshot: RoomSnapshot | null = null;
+  private tags: JunqiTagManager | null = null;
+  private tagRoomId = '';
 
   constructor(container: HTMLElement, ctx: GameRendererContext) {
     this.root = container;
     this.ctx = ctx;
   }
 
+  private ensureTags(roomId: string): JunqiTagManager {
+    if (!this.tags || this.tagRoomId !== roomId) {
+      this.tags?.destroy();
+      this.tagRoomId = roomId;
+      this.tags = new JunqiTagManager(roomId);
+      this.tags.setOnChange(() => {
+        if (this.lastSnapshot) this.update(this.lastSnapshot);
+      });
+    }
+    return this.tags;
+  }
+
   update(snapshot: RoomSnapshot, _events?: GameEvent[]): void {
     this.lastSnapshot = snapshot;
     const view = snapshot.game as JunqiView | null;
     if (!view) return;
+
+    const tags = this.ensureTags(snapshot.id);
+    tags.syncWithPieces(view.pieces);
 
     const mySeat = view.my_seat;
     const viewerBottomSeat = mySeat ?? 0;
@@ -235,22 +253,30 @@ export class JunqiRenderer implements GameRenderer {
         const team = TEAM_STYLE[piece.seat] ?? TEAM_STYLE[0];
         const isHidden = piece.kind === null;
         const isOwn = mySeat !== null && piece.seat === mySeat;
-        const label = piece.kind ? RANK_LABELS[piece.kind] : '暗';
+        const userTag = isHidden && !isOwn ? tags.get(piece.id) : undefined;
+        const label = piece.kind ? RANK_LABELS[piece.kind] : userTag ?? '暗';
         const isMovable = isMyTurn && legalMap.has(id);
         const isSwappable = isSetup && isOwn && !mySetupReady;
+        const canTag = isHidden && !isOwn;
 
         const fillBg = isHidden ? team.color : '#fffdf8';
-        const textFill = isHidden ? '#fffdf8' : team.color;
-        const strokeColor = isSelected ? '#b5342a' : isTarget ? '#b5342a' : team.color;
-        const strokeW = isSelected || isTarget ? 2.8 : 1.7;
+        const textFill = isHidden ? (userTag ? '#ffe8a8' : '#fffdf8') : team.color;
+        const strokeColor = isSelected || isTarget ? '#b5342a' : userTag ? '#e0b354' : team.color;
+        const strokeW = isSelected || isTarget ? 2.8 : userTag ? 2.1 : 1.7;
 
         piecesSvg.push(`
-          <g class="junqi-node-hit" data-node-id="${id}" data-movable="${isMovable}" data-swappable="${isSwappable}" data-target="${isTarget}" role="button" tabindex="0" aria-label="${team.name} ${label}">
+          <g class="junqi-node-hit" data-node-id="${id}" data-piece-id="${piece.id}" data-seat="${piece.seat}" data-can-tag="${canTag}" data-movable="${isMovable}" data-swappable="${isSwappable}" data-target="${isTarget}" role="button" tabindex="0" aria-label="${team.name} ${userTag ? `备注:${userTag}` : label}">
             <rect x="${cx - 15}" y="${cy - 10}" width="30" height="23" rx="4" fill="rgba(27,25,23,0.22)"/>
             <rect x="${cx - 16}" y="${cy - 12}" width="32" height="23" rx="4" fill="${fillBg}" stroke="${strokeColor}" stroke-width="${strokeW}"/>
+            ${
+              userTag
+                ? `<rect x="${cx - 13.5}" y="${cy - 9.5}" width="27" height="18" rx="3" fill="none" stroke="#f5d17a" stroke-width="0.9" stroke-dasharray="2.5 1.8" opacity="0.85"/>
+                   <polygon points="${cx + 10},${cy - 12} ${cx + 16},${cy - 12} ${cx + 16},${cy - 6}" fill="#e0b354"/>`
+                : ''
+            }
             <text x="${cx - 11.5}" y="${cy - 3.5}" font-size="7" fill="${isHidden ? 'rgba(255,253,248,0.85)' : team.color}">${team.emblem}</text>
             <text x="${cx + 1.5}" y="${cy + 3.5}" text-anchor="middle" font-family="var(--font-serif)" font-size="${
-          isHidden ? 10 : 10.5
+          userTag ? 9.5 : isHidden ? 10 : 10.5
         }" font-weight="700" fill="${textFill}">${label}</text>
             ${
               piece.revealed && !isOwn
@@ -332,6 +358,7 @@ export class JunqiRenderer implements GameRenderer {
       .join('');
 
     // Toolbar controls (Setup vs Playing)
+    const tagCount = tags.count();
     let controlsHtml = '';
     if (isSetup && mySeat !== null) {
       controlsHtml = `
@@ -348,11 +375,18 @@ export class JunqiRenderer implements GameRenderer {
       const canSurrender = view.total_plies >= 20;
       controlsHtml = `
         <div class="game-toolbar__actions">
+          ${tagCount > 0 ? `<button type="button" class="btn btn--ghost btn--sm" data-act="clear-tags">清备注 (${tagCount})</button>` : ''}
           <button type="button" class="btn btn--secondary btn--sm" data-act="skip" ${isMyTurn ? '' : 'disabled'}>跳过</button>
           <button type="button" class="btn btn--secondary btn--sm" data-act="offer-draw" ${view.draw_offer_from !== null ? 'disabled' : ''}>求和</button>
           <button type="button" class="btn btn--danger btn--sm" data-act="surrender" ${
             canSurrender ? '' : 'disabled title="开局 20 步后可投降"'
           }>投降</button>
+        </div>
+      `;
+    } else if (tagCount > 0) {
+      controlsHtml = `
+        <div class="game-toolbar__actions">
+          <button type="button" class="btn btn--ghost btn--sm" data-act="clear-tags">清备注 (${tagCount})</button>
         </div>
       `;
     }
@@ -410,6 +444,15 @@ export class JunqiRenderer implements GameRenderer {
 
     // Bind node interactions
     this.root.querySelectorAll<SVGGElement>('.junqi-node-hit').forEach((g) => {
+      g.addEventListener('contextmenu', (ev) => {
+        if (g.dataset.canTag !== 'true') return;
+        ev.preventDefault();
+        const pieceId = Number(g.dataset.pieceId);
+        const seat = Number(g.dataset.seat);
+        const team = TEAM_STYLE[seat]?.name ?? '暗子';
+        tags.openPopover(pieceId, ev.clientX, ev.clientY, team);
+      });
+
       const handleTap = () => {
         const nodeId = Number(g.dataset.nodeId);
         if (isSetup && mySeat !== null && !mySetupReady) {
@@ -467,6 +510,9 @@ export class JunqiRenderer implements GameRenderer {
     this.root.querySelector('[data-act="confirm-setup"]')?.addEventListener('click', () => {
       this.selectedNode = null;
       this.ctx.sendAction({ action: 'confirm_setup' });
+    });
+    this.root.querySelector('[data-act="clear-tags"]')?.addEventListener('click', () => {
+      tags.clearAll();
     });
     this.root.querySelector('[data-act="skip"]')?.addEventListener('click', () => {
       this.selectedNode = null;
@@ -581,6 +627,8 @@ export class JunqiRenderer implements GameRenderer {
   }
 
   destroy(): void {
+    this.tags?.destroy();
+    this.tags = null;
     this.root.innerHTML = '';
   }
 }

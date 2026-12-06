@@ -344,7 +344,10 @@
 /* === Pause Overlay ("等待重连 · xx 秒") === */
 .pause-overlay {
   position: fixed;
-  inset: 0;
+  top: 60px;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: var(--z-overlay);
   display: flex;
   align-items: center;
@@ -530,8 +533,107 @@
   pointer-events: none;
 }
 
-.xq-piece-group {
+.xq-piece-group,
+.chess-piece-group {
   cursor: pointer;
+}
+
+/* === International Chess === */
+.chess-board-wrap {
+  width: min(100%, 560px);
+}
+
+.chess-promo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--paper-elevated);
+  border: 1px solid var(--seal-red);
+  box-shadow: var(--shadow-card);
+}
+
+/* === 2-Player Junqi & Right-Click Tag Popover === */
+.junqi2-board-wrap {
+  width: min(100%, 400px);
+}
+
+.junqi-tag-popover {
+  position: fixed;
+  z-index: 600;
+  width: 248px;
+  padding: 10px;
+  background: var(--paper-elevated);
+  border: 1px solid var(--paper-border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.junqi-tag-popover__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-800);
+}
+
+.junqi-tag-clear {
+  border: 0;
+  background: transparent;
+  color: var(--seal-red);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.junqi-tag-clear:hover {
+  background: var(--seal-red-soft);
+}
+
+.junqi-tag-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.junqi-tag-grid--hints {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding-top: 6px;
+  border-top: 1px solid var(--paper-border);
+}
+
+.junqi-tag-chip {
+  min-height: 28px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  border: 1px solid var(--paper-border);
+  background: var(--paper-surface);
+  color: var(--ink-900);
+  font-size: var(--text-xs);
+  font-family: var(--font-serif);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-ink), border-color var(--dur-fast) var(--ease-ink);
+}
+
+.junqi-tag-chip:hover {
+  background: var(--paper-wash);
+  border-color: var(--paper-border-strong);
+}
+
+.junqi-tag-chip.is-selected {
+  background: var(--seal-red);
+  border-color: var(--seal-red);
+  color: #fffdf8;
 }
 
 /* === Doudizhu 2.5D Table === */

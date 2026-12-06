@@ -422,9 +422,11 @@ fn parse_game_type_str(s: &str) -> GameType {
     match s {
         "gomoku" => GameType::Gomoku,
         "xiangqi" => GameType::Xiangqi,
+        "chess" => GameType::Chess,
         "doudizhu3" => GameType::Doudizhu3,
         "doudizhu4" => GameType::Doudizhu4,
         "junqi" => GameType::Junqi,
+        "junqi2" => GameType::Junqi2,
         _ => GameType::Gomoku,
     }
 }

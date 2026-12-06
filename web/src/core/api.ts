@@ -130,17 +130,21 @@ export async function getMatchReplay(id: string): Promise<MatchReplayDetail> {
 export const GAME_LABELS: Record<GameType, string> = {
   gomoku: '五子棋',
   xiangqi: '中国象棋',
+  chess: '国际象棋',
   doudizhu3: '三人斗地主',
   doudizhu4: '四人斗地主',
   junqi: '四国军棋',
+  junqi2: '双人军棋',
 };
 
 export const GAME_SHORT_SEALS: Record<GameType, string> = {
   gomoku: '五子',
   xiangqi: '象棋',
+  chess: '国象',
   doudizhu3: '斗三',
   doudizhu4: '斗四',
   junqi: '军棋',
+  junqi2: '双军',
 };
 
 export const ROOM_STATUS_LABELS: Record<RoomStatus, string> = {
@@ -173,8 +177,10 @@ export function formatOutcomeReason(reason: string): string {
     agreement: '双方和棋',
     draw_agreed: '双方和棋',
     checkmate: '将死',
-    stalemate: '困毙',
+    stalemate: '逼和 / 困毙',
     insufficient_material: '子力不足',
+    fifty_move_rule: '50 回合规则和棋',
+    threefold_repetition: '三次重复局面和棋',
     natural_move_limit: '50 回合无吃子',
     wxf_perpetual_check: '长将判负',
     wxf_perpetual_chase: '长捉判负',
@@ -187,6 +193,10 @@ export function formatOutcomeReason(reason: string): string {
     defenders_win_anti_spring: '农民反春',
     farmers_win_single_hand: '农民反春',
     three_all_pass_rounds: '三次流局',
+    flag_captured: '扛旗胜出',
+    no_legal_moves: '无子可走',
+    timeout_limit: '超时 5 次出局',
+    skip_limit: '跳过 5 次出局',
     team_eliminated: '全队出局',
     both_teams_eliminated: '双方出局',
     '70_plies_without_capture': '70 步无吃子',

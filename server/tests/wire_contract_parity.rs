@@ -176,13 +176,15 @@ fn rust_dtos_and_game_views_match_typescript_interfaces() {
         &serde_json::to_value(&match_detail).unwrap(),
     );
 
-    // 4. All 5 Game Views (Player + Spectator + Replay views)
+    // 4. All 7 Game Views (Player + Spectator + Replay views)
     for (gt, ts_iface) in [
         (GameType::Gomoku, "GomokuView"),
         (GameType::Xiangqi, "XiangqiView"),
+        (GameType::Chess, "ChessView"),
         (GameType::Doudizhu3, "DoudizhuView"),
         (GameType::Doudizhu4, "DoudizhuView"),
         (GameType::Junqi, "JunqiView"),
+        (GameType::Junqi2, "JunqiView"),
     ] {
         let engine = GameEngine::new(gt);
         let player_v = engine.view_json(Viewer::Player { seat: 0 });
@@ -300,6 +302,9 @@ fn frontend_action_payload_shapes_deserialize_into_rust_engines() {
         (GameType::Xiangqi, json!({ "action": "move", "from": [7, 1], "to": [7, 4] })),
         (GameType::Xiangqi, json!({ "action": "offer_draw" })),
         (GameType::Xiangqi, json!({ "action": "resign" })),
+        (GameType::Chess, json!({ "action": "move", "from": [6, 4], "to": [4, 4] })),
+        (GameType::Chess, json!({ "action": "offer_draw" })),
+        (GameType::Chess, json!({ "action": "resign" })),
         (GameType::Doudizhu3, json!({ "action": "bid", "score": 0 })),
         (GameType::Doudizhu3, json!({ "action": "double", "double": false })),
         (GameType::Doudizhu3, json!({ "action": "pass" })),
@@ -309,6 +314,10 @@ fn frontend_action_payload_shapes_deserialize_into_rust_engines() {
         (GameType::Junqi, json!({ "action": "confirm_setup" })),
         (GameType::Junqi, json!({ "action": "skip" })),
         (GameType::Junqi, json!({ "action": "surrender" })),
+        (GameType::Junqi2, json!({ "action": "load_preset", "preset": "defensive" })),
+        (GameType::Junqi2, json!({ "action": "confirm_setup" })),
+        (GameType::Junqi2, json!({ "action": "skip" })),
+        (GameType::Junqi2, json!({ "action": "surrender" })),
     ];
 
     for (gt, payload) in cases {

@@ -1,6 +1,13 @@
 export type Seat = number;
 
-export type GameType = 'gomoku' | 'xiangqi' | 'doudizhu3' | 'doudizhu4' | 'junqi';
+export type GameType =
+  | 'gomoku'
+  | 'xiangqi'
+  | 'chess'
+  | 'doudizhu3'
+  | 'doudizhu4'
+  | 'junqi'
+  | 'junqi2';
 
 export type RoomStatus = 'waiting' | 'playing' | 'paused' | 'finished';
 
@@ -243,6 +250,49 @@ export type XiangqiAction =
   | { action: 'offer_draw' }
   | { action: 'respond_draw'; accept: boolean };
 
+/* ==================== 2b. International Chess (FIDE 8x8) ==================== */
+export type ChessSide = 'white' | 'black';
+
+export type ChessPieceKind = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn';
+
+export interface ChessPiece {
+  side: ChessSide;
+  kind: ChessPieceKind;
+}
+
+export interface ChessLastMove {
+  from: [number, number];
+  to: [number, number];
+  captured: ChessPiece | null;
+  promotion: ChessPieceKind | null;
+  castle: string | null;
+}
+
+export interface ChessLegalMove {
+  from: [number, number];
+  to: [number, number];
+  needs_promotion: boolean;
+}
+
+export interface ChessView {
+  board: Array<Array<ChessPiece | null>>;
+  current_turn: Seat | null;
+  in_check: ChessSide | null;
+  last_move: ChessLastMove | null;
+  legal_moves: ChessLegalMove[];
+  halfmove_clock: number;
+  move_count: number;
+  draw_offer_from: Seat | null;
+  phase: Phase;
+  outcome: GameOutcome | null;
+}
+
+export type ChessAction =
+  | { action: 'move'; from: [number, number]; to: [number, number]; promotion?: ChessPieceKind }
+  | { action: 'resign' }
+  | { action: 'offer_draw' }
+  | { action: 'respond_draw'; accept: boolean };
+
 /* ==================== 3. Doudizhu 3p & 4p ==================== */
 export type CardSuit =
   | 'spade'
@@ -315,6 +365,7 @@ export type JunqiPieceKind =
   | 'engineer';
 
 export interface JunqiPieceView {
+  id: number;
   node_id: number;
   seat: Seat;
   kind: JunqiPieceKind | null;

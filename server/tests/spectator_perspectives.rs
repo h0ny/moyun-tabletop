@@ -523,3 +523,103 @@ async fn gomoku_and_xiangqi_spectator_receives_live_progress_with_readonly_enfor
     let summary = find_room_summary(&server, &c_spec, &room_id).await;
     assert_eq!(summary["progress"], "第 1 回合");
 }
+
+#[tokio::test]
+async fn chess_and_junqi2_perspectives_and_hidden_info_isolation() {
+    let server = TestServer::spawn().await;
+    let (c1, k1) = register_user(&server, "CJPlayer1").await;
+    let (c2, k2) = register_user(&server, "CJPlayer2").await;
+    let (c_spec, k_spec) = register_user(&server, "CJWatcher").await;
+
+    // 1. Chess live match + spectator perspective + progress
+    let ch_room: Value = c1
+        .post(server.url("/api/rooms"))
+        .json(&json!({ "game_type": "chess", "allow_spectators": true }))
+        .send()
+        .await
+        .expect("create chess")
+        .json()
+        .await
+        .expect("chess json");
+    let ch_id = ch_room["room"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        c2.post(server.url(&format!("/api/rooms/{ch_id}/join"))).send().await.unwrap().status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        c_spec.post(server.url(&format!("/api/rooms/{ch_id}/spectate"))).send().await.unwrap().status(),
+        StatusCode::OK
+    );
+
+    let mut ch_ws1 = connect_ws(&server, &format!("/ws/rooms/{ch_id}"), &k1).await;
+    let mut ch_ws2 = connect_ws(&server, &format!("/ws/rooms/{ch_id}"), &k2).await;
+    let mut ch_spec = connect_ws(&server, &format!("/ws/rooms/{ch_id}?mode=spectate"), &k_spec).await;
+    send_json(&mut ch_ws2, json!({ "type": "ready", "payload": { "ready": true } })).await;
+    wait_for_snapshot(&mut ch_ws1, |s| s["seats"][1]["ready"] == true).await;
+    send_json(&mut ch_ws1, json!({ "type": "start" })).await;
+
+    let cs1 = wait_for_snapshot(&mut ch_ws1, |s| s["status"] == "playing").await;
+    let cs_spec = wait_for_snapshot(&mut ch_spec, |s| s["status"] == "playing").await;
+    assert_eq!(cs1["game"]["legal_moves"].as_array().unwrap().len(), 20);
+    assert!(cs_spec["game"]["legal_moves"].as_array().unwrap().is_empty());
+
+    send_json(&mut ch_ws1, json!({ "type": "action", "payload": { "action": "move", "from": [6, 4], "to": [4, 4] } })).await;
+    let cs_after = wait_for_snapshot(&mut ch_spec, |s| s["game"]["move_count"] == 1).await;
+    assert_eq!(cs_after["game"]["current_turn"], 1);
+    let ch_sum = find_room_summary(&server, &c_spec, &ch_id).await;
+    assert_eq!(ch_sum["progress"], "第 1 着");
+
+    // 2. Junqi2 live match + strict hidden-info isolation + opaque piece IDs
+    let jq_room: Value = c1
+        .post(server.url("/api/rooms"))
+        .json(&json!({ "game_type": "junqi2", "allow_spectators": true }))
+        .send()
+        .await
+        .expect("create junqi2")
+        .json()
+        .await
+        .expect("junqi2 json");
+    let jq_id = jq_room["room"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        c2.post(server.url(&format!("/api/rooms/{jq_id}/join"))).send().await.unwrap().status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        c_spec.post(server.url(&format!("/api/rooms/{jq_id}/spectate"))).send().await.unwrap().status(),
+        StatusCode::OK
+    );
+
+    let mut jq_ws1 = connect_ws(&server, &format!("/ws/rooms/{jq_id}"), &k1).await;
+    let mut jq_ws2 = connect_ws(&server, &format!("/ws/rooms/{jq_id}"), &k2).await;
+    let mut jq_spec = connect_ws(&server, &format!("/ws/rooms/{jq_id}?mode=spectate"), &k_spec).await;
+    send_json(&mut jq_ws2, json!({ "type": "ready", "payload": { "ready": true } })).await;
+    wait_for_snapshot(&mut jq_ws1, |s| s["seats"][1]["ready"] == true).await;
+    send_json(&mut jq_ws1, json!({ "type": "start" })).await;
+
+    wait_for_snapshot(&mut jq_ws1, |s| s["status"] == "playing").await;
+    wait_for_snapshot(&mut jq_ws2, |s| s["status"] == "playing").await;
+    send_json(&mut jq_ws1, json!({ "type": "action", "payload": { "action": "confirm_setup" } })).await;
+    send_json(&mut jq_ws2, json!({ "type": "action", "payload": { "action": "confirm_setup" } })).await;
+
+    let js1 = wait_for_snapshot(&mut jq_ws1, |s| s["game"]["stage"] == "playing").await;
+    let js2 = wait_for_snapshot(&mut jq_ws2, |s| s["game"]["stage"] == "playing").await;
+    let jss = wait_for_snapshot(&mut jq_spec, |s| s["game"]["stage"] == "playing").await;
+
+    // Verify 25 own visible, 25 opponent hidden, spectator 50 hidden, every piece has unique non-zero id
+    for (seat, snap) in [(0u64, &js1), (1u64, &js2)] {
+        let pieces = snap["game"]["pieces"].as_array().unwrap();
+        assert_eq!(pieces.len(), 50);
+        let mut ids = HashSet::new();
+        for p in pieces {
+            assert!(ids.insert(p["id"].as_u64().unwrap()));
+            if p["seat"].as_u64().unwrap() == seat {
+                assert!(!p["kind"].is_null());
+            } else {
+                assert!(p["kind"].is_null(), "junqi2 leaked opponent piece kind to seat {seat}");
+            }
+        }
+    }
+    let spec_pieces = jss["game"]["pieces"].as_array().unwrap();
+    assert_eq!(spec_pieces.len(), 50);
+    assert!(spec_pieces.iter().all(|p| p["kind"].is_null()));
+}
