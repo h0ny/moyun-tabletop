@@ -14,14 +14,21 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  resolve-tag:
-    name: Resolve Release Tag
+  cross-release:
+    name: Cross-Compile & Publish All Platforms (Single Linux Host)
     runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.meta.outputs.tag }}
+    env:
+      CARGO_TERM_COLOR: always
+      MACOS_SDK_VERSION: "14.5"
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
-      - id: meta
+      - name: Resolve release tag
+        id: meta
         shell: bash
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
@@ -31,134 +38,133 @@ jobs:
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
-  build-web:
-    name: Build Frontend Bundle
-    needs: [resolve-tag]
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@v4
+      - name: Checkout tagged source
+        uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve-tag.outputs.tag }}
+          ref: ${{ steps.meta.outputs.tag }}
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - run: npm ci
-      - run: npm run build
-      - run: npm run lint
-
-      - uses: actions/upload-artifact@v4
+      - name: Setup Rust toolchain with all 5 cross targets
+        uses: dtolnay/rust-toolchain@stable
         with:
-          name: web-dist
-          path: web/dist
-          retention-days: 1
+          targets: >-
+            x86_64-unknown-linux-gnu,
+            aarch64-unknown-linux-gnu,
+            aarch64-apple-darwin,
+            x86_64-apple-darwin,
+            x86_64-pc-windows-msvc
 
-  build-server:
-    name: Build (${{ matrix.platform }})
-    needs: [resolve-tag, build-web]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux-x86_64
-            os: ubuntu-latest
-            bin: game-server
-            ext: tar.gz
-          - platform: macos-arm64
-            os: macos-latest
-            bin: game-server
-            ext: tar.gz
-          - platform: windows-x86_64
-            os: windows-latest
-            bin: game-server.exe
-            ext: zip
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.resolve-tag.outputs.tag }}
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache Cargo registry and multi-target build artifacts
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: "server -> target"
+          key: cross-release-v1
 
-      - uses: actions/download-artifact@v4
+      - name: Install Zig, cargo-zigbuild, cargo-xwin (prebuilt binaries)
+        uses: taiki-e/install-action@v2
         with:
-          name: web-dist
-          path: web/dist
+          tool: zig,cargo-zigbuild,cargo-xwin
 
-      - name: Build Rust release binary
+      - name: Install Clang/LLVM/LLD for Windows MSVC cross-linking
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang llvm lld zip
+
+      - name: Cache macOS SDK (${{ env.MACOS_SDK_VERSION }})
+        id: macos-sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/macos-sdk
+          key: macos-sdk-${{ env.MACOS_SDK_VERSION }}
+
+      - name: Download macOS SDK (cache miss only)
+        if: steps.macos-sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.cache/macos-sdk"
+          curl -fsSL "https://github.com/joseluisq/macosx-sdks/releases/download/${MACOS_SDK_VERSION}/MacOSX${MACOS_SDK_VERSION}.sdk.tar.xz" \
+            | tar -xJ -C "$HOME/.cache/macos-sdk"
+
+      - name: Cache cargo-xwin Windows CRT/SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/cargo-xwin
+          key: cargo-xwin-v1
+
+      - name: Build and lint frontend bundle
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npm run lint
+
+      - name: Cross-compile Linux (x86_64 + arm64, glibc 2.31)
         working-directory: server
-        run: cargo build --release --locked
+        run: |
+          cargo zigbuild --release --locked \
+            --target x86_64-unknown-linux-gnu.2.31 \
+            --target aarch64-unknown-linux-gnu.2.31
 
-      - name: Package release archive (Unix)
-        if: runner.os != 'Windows'
+      - name: Cross-compile macOS (arm64 + x86_64)
+        working-directory: server
+        run: |
+          SDKROOT="$HOME/.cache/macos-sdk/MacOSX${MACOS_SDK_VERSION}.sdk" \
+          cargo zigbuild --release --locked \
+            --target aarch64-apple-darwin \
+            --target x86_64-apple-darwin
+
+      - name: Cross-compile Windows (x86_64 MSVC)
+        working-directory: server
+        run: |
+          cargo xwin build --release --locked \
+            --target x86_64-pc-windows-msvc
+
+      - name: Package all 5 platform bundles + SHA256SUMS.txt
         shell: bash
         env:
-          TAG: ${{ needs.resolve-tag.outputs.tag }}
-          PLATFORM: ${{ matrix.platform }}
-          BIN: ${{ matrix.bin }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          STAGE="moyun-tabletop-${TAG}-${PLATFORM}"
-          mkdir -p "dist/${STAGE}/web"
-          cp "server/target/release/${BIN}" "dist/${STAGE}/${BIN}"
-          chmod +x "dist/${STAGE}/${BIN}"
-          cp -R web/dist "dist/${STAGE}/web/dist"
-          cp README.md "dist/${STAGE}/README.md"
-          tar -C dist -czf "dist/${STAGE}.tar.gz" "${STAGE}"
+          mkdir -p release-assets
 
-      - name: Package release archive (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          TAG: ${{ needs.resolve-tag.outputs.tag }}
-          PLATFORM: ${{ matrix.platform }}
-          BIN: ${{ matrix.bin }}
-        run: |
-          $stage = "moyun-tabletop-$env:TAG-$env:PLATFORM"
-          New-Item -ItemType Directory -Force -Path "dist/$stage/web" | Out-Null
-          Copy-Item "server/target/release/$env:BIN" "dist/$stage/$env:BIN"
-          Copy-Item -Recurse "web/dist" "dist/$stage/web/dist"
-          Copy-Item "README.md" "dist/$stage/README.md"
-          Compress-Archive -Path "dist/$stage" -DestinationPath "dist/$stage.zip" -Force
+          package_unix() {
+            local platform="$1"
+            local bin_path="$2"
+            local stage="moyun-tabletop-${TAG}-${platform}"
+            rm -rf "dist/${stage}"
+            mkdir -p "dist/${stage}/web"
+            cp "${bin_path}" "dist/${stage}/game-server"
+            chmod +x "dist/${stage}/game-server"
+            cp -R web/dist "dist/${stage}/web/dist"
+            cp README.md "dist/${stage}/README.md"
+            tar -C dist -czf "release-assets/${stage}.tar.gz" "${stage}"
+          }
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bundle-${{ matrix.platform }}
-          path: dist/moyun-tabletop-*.${{ matrix.ext }}
-          retention-days: 1
+          package_unix "linux-x86_64" "server/target/x86_64-unknown-linux-gnu/release/game-server"
+          package_unix "linux-arm64"  "server/target/aarch64-unknown-linux-gnu/release/game-server"
+          package_unix "macos-arm64"  "server/target/aarch64-apple-darwin/release/game-server"
+          package_unix "macos-x86_64" "server/target/x86_64-apple-darwin/release/game-server"
 
-  publish-release:
-    name: Publish GitHub Release Assets
-    needs: [resolve-tag, build-server]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+          WIN_STAGE="moyun-tabletop-${TAG}-windows-x86_64"
+          rm -rf "dist/${WIN_STAGE}"
+          mkdir -p "dist/${WIN_STAGE}/web"
+          cp "server/target/x86_64-pc-windows-msvc/release/game-server.exe" "dist/${WIN_STAGE}/game-server.exe"
+          cp -R web/dist "dist/${WIN_STAGE}/web/dist"
+          cp README.md "dist/${WIN_STAGE}/README.md"
+          (cd dist && zip -qr "../release-assets/${WIN_STAGE}.zip" "${WIN_STAGE}")
 
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: bundle-*
-          merge-multiple: true
-          path: release-assets
-
-      - name: Generate SHA256SUMS.txt
-        shell: bash
-        working-directory: release-assets
-        run: sha256sum moyun-tabletop-* > SHA256SUMS.txt
+          (cd release-assets && sha256sum moyun-tabletop-* > SHA256SUMS.txt)
+          ls -lh release-assets
 
       - name: Upload assets to GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.resolve-tag.outputs.tag }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber
